@@ -1,8 +1,9 @@
-import { isAiConfigured, callGeminiFlash } from './aiService';
+import { isAiConfigured, callGeminiFlash, checkAndLogRateLimit } from './aiService';
 
 export async function generateWishlistNudge(
   wishlistProducts = [],
-  userFirstName = 'Guest'
+  userFirstName = 'Guest',
+  userId = 'guest'
 ) {
   if (!Array.isArray(wishlistProducts) || wishlistProducts.length === 0) {
     return null;
@@ -58,6 +59,7 @@ export async function generateWishlistNudge(
 
   if (isAiConfigured) {
     try {
+      await checkAndLogRateLimit(userId || 'guest', 'wishlist_nudge', 10);
       const itemsSummary = pool
         .slice(0, 4)
         .map(
@@ -84,18 +86,21 @@ Return JSON with:
       const aiRes = await callGeminiFlash({
         prompt,
         responseMimeType: 'application/json',
+        feature: 'wishlist_nudge',
       });
 
       if (aiRes?.message) {
+        const matched =
+          pool.find((p) => String(p.resolvedId) === String(aiRes.productId)) || primary;
         nudgeResult = {
           message: aiRes.message,
-          productId: aiRes.productId ?? primary.resolvedId,
-          productName: primary.name,
+          productId: matched.resolvedId,
+          productName: matched.name,
           urgencyType:
             aiRes.urgencyType ||
-            (primary.isDiscounted
+            (matched.isDiscounted
               ? 'price_drop'
-              : primary.isLowStock
+              : matched.isLowStock
               ? 'low_stock'
               : 'atelier_reserve'),
         };

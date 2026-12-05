@@ -1,6 +1,7 @@
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom'
 import { ClerkProvider } from '@clerk/clerk-react'
 import { SupabaseProvider } from './context/SupabaseContext'
+import { CurrencyProvider } from './context/CurrencyContext'
 import { AppProvider } from './context/AppContext'
 import { luxuryClerkAppearance } from './lib/clerkTheme'
 import Layout from './components/Layout'
@@ -31,34 +32,36 @@ function App() {
   return (
     <ClerkProvider publishableKey={clerkPublishableKey} appearance={luxuryClerkAppearance}>
       <SupabaseProvider>
-        <AppProvider>
-          <Router>
-            <Routes>
-              {/* Storefront & Customer Navigation Routes */}
-              <Route element={<Layout />}>
-                <Route path="/" element={<Home />} />
-                <Route path="/products" element={<Products />} />
-                <Route path="/cart" element={<Cart />} />
-                <Route path="/wishlist" element={<Wishlist />} />
-                <Route path="/login/*" element={<Login />} />
-                <Route path="/signup/*" element={<Signup />} />
-                <Route path="/checkout" element={<RequireAuth><Checkout /></RequireAuth>} />
-                <Route path="/orders" element={<RequireAuth><Orders /></RequireAuth>} />
-                <Route path="/orders/:orderId" element={<RequireAuth><OrderDetail /></RequireAuth>} />
-                <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
-              </Route>
+        <CurrencyProvider>
+          <AppProvider>
+            <Router>
+              <Routes>
+                {/* Storefront & Customer Navigation Routes */}
+                <Route element={<Layout />}>
+                  <Route path="/" element={<Home />} />
+                  <Route path="/products" element={<Products />} />
+                  <Route path="/cart" element={<Cart />} />
+                  <Route path="/wishlist" element={<Wishlist />} />
+                  <Route path="/login/*" element={<Login />} />
+                  <Route path="/signup/*" element={<Signup />} />
+                  <Route path="/checkout" element={<RequireAuth><Checkout /></RequireAuth>} />
+                  <Route path="/orders" element={<RequireAuth><Orders /></RequireAuth>} />
+                  <Route path="/orders/:orderId" element={<RequireAuth><OrderDetail /></RequireAuth>} />
+                  <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
+                </Route>
 
-              {/* Dedicated Admin Portal (Isolated from Storefront Chrome) */}
-              <Route path="/admin" element={<RequireAdmin><AdminLayout /></RequireAdmin>}>
-                <Route index element={<AdminDashboard />} />
-                <Route path="products" element={<AdminProducts />} />
-                <Route path="orders" element={<AdminOrders />} />
-                <Route path="customers" element={<AdminCustomers />} />
-                <Route path="settings" element={<AdminSettings />} />
-              </Route>
-            </Routes>
-          </Router>
-        </AppProvider>
+                {/* Dedicated Admin Portal (Isolated from Storefront Chrome) */}
+                <Route path="/admin" element={<RequireAdmin><AdminLayout /></RequireAdmin>}>
+                  <Route index element={<AdminDashboard />} />
+                  <Route path="products" element={<AdminProducts />} />
+                  <Route path="orders" element={<AdminOrders />} />
+                  <Route path="customers" element={<AdminCustomers />} />
+                  <Route path="settings" element={<AdminSettings />} />
+                </Route>
+              </Routes>
+            </Router>
+          </AppProvider>
+        </CurrencyProvider>
       </SupabaseProvider>
     </ClerkProvider>
   )

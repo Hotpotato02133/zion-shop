@@ -1,18 +1,25 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { useUser } from '@clerk/clerk-react';
 import { Sparkles, ShoppingBag, Check, Loader2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useCurrency } from '../../context/CurrencyContext';
 import { useSupabase } from '../../context/SupabaseContext';
 import { getSmartCrossSellProducts } from '../../services/crossSellService';
 import { normalizeCatalogProduct } from '../../services/aiService';
 
 export function SmartCrossSellSection() {
+  const { user } = useUser();
   const { cart, addToCart } = useApp();
+  const { formatPrice } = useCurrency();
   const { supabase } = useSupabase();
 
   const [recommendations, setRecommendations] = useState([]);
   const [stylistNote, setStylistNote] = useState('');
   const [loading, setLoading] = useState(false);
   const [addedMap, setAddedMap] = useState({});
+
+  const cartRef = useRef(cart);
+  cartRef.current = cart;
 
   const cartSignature = cart
     .map((item) => `${item.productId ?? item.id}`)
@@ -21,14 +28,15 @@ export function SmartCrossSellSection() {
 
   useEffect(() => {
     let isMounted = true;
-    if (!cart || cart.length === 0) {
+    const currentCart = cartRef.current;
+    if (!currentCart || currentCart.length === 0) {
       setRecommendations([]);
       setStylistNote('');
       return undefined;
     }
 
     setLoading(true);
-    getSmartCrossSellProducts(cart, supabase)
+    getSmartCrossSellProducts(currentCart, supabase, user?.id)
       .then(({ products, stylistNote: note }) => {
         if (!isMounted) return;
         setRecommendations(products || []);
@@ -41,7 +49,7 @@ export function SmartCrossSellSection() {
     return () => {
       isMounted = false;
     };
-  }, [cart, cartSignature, supabase]);
+  }, [cartSignature, supabase, user?.id]);
 
   const handleAddCrossSell = (product) => {
     const normalized = normalizeCatalogProduct(product);
@@ -120,7 +128,7 @@ export function SmartCrossSellSection() {
                       {product.name}
                     </p>
                     <p className="text-xs font-semibold text-neutral-800 mt-1 tabular-nums">
-                      ${Number(product.price || 0).toFixed(2)}
+                      {formatPrice(product.price || 0)}
                     </p>
                   </div>
                 </div>

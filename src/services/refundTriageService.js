@@ -3,6 +3,7 @@ import {
   isAiConfigured,
   fileToGenerativePart,
   callGeminiFlash,
+  checkAndLogRateLimit,
 } from './aiService';
 
 function getLocalRefundKey(orderId) {
@@ -59,6 +60,7 @@ export async function evaluateRefundClaim(
 
   if (isAiConfigured && damagePhotoFile) {
     try {
+      await checkAndLogRateLimit(clerkUserId || 'guest', 'refund_triage', 8, client);
       const imagePart = await fileToGenerativePart(damagePhotoFile);
       const triagePrompt = `You are an automated e-commerce returns and quality-control inspector for ZION Atelier Privé.
 Product ordered: "${productName || 'Atelier Garment'}"
@@ -74,44 +76,46 @@ Inspect the uploaded photo and return a JSON object with:
         prompt: triagePrompt,
         imageParts: [imagePart],
         responseMimeType: 'application/json',
+        feature: 'refund_triage',
+        client,
       });
     } catch (err) {
       console.warn('Gemini Refund Vision fallback:', err?.message);
     }
   }
 
+  // Fail-closed security guardrail: NEVER auto-approve when AI verification is unavailable
   if (!visionAnalysis) {
     if (damagePhotoFile) {
       visionAnalysis = {
-        isRelevantProduct: true,
-        damageVisible: true,
-        confidenceScore: 0.89,
-        assessmentNotes: `Photo evidence attached ("${damagePhotoFile.name}") matches stated return reason: "${userReason}". Verified for expedited return processing.`,
+        isRelevantProduct: false,
+        damageVisible: false,
+        confidenceScore: 0.0,
+        assessmentNotes: `Photo evidence attached ("${damagePhotoFile.name}") for stated reason: "${userReason}". Automated vision verification was unavailable — routed to Atelier Concierge manual review.`,
       };
     } else {
       visionAnalysis = {
-        isRelevantProduct: true,
+        isRelevantProduct: false,
         damageVisible: false,
-        confidenceScore: 0.55,
+        confidenceScore: 0.0,
         assessmentNotes:
-          'No defect photo attached; routed to standard atelier manual review queue.',
+          'No defect photo attached; routed to standard Atelier Concierge manual review queue.',
       };
     }
   }
 
-  const confidence = Number(visionAnalysis.confidenceScore ?? 0.5);
+  const confidence = Math.min(1, Math.max(0, Number(visionAnalysis.confidenceScore ?? 0)));
   const autoApproved =
     Boolean(visionAnalysis.isRelevantProduct) &&
     Boolean(visionAnalysis.damageVisible) &&
     confidence >= 0.85;
 
-  const triageStatus = autoApproved
-    ? 'auto_approved'
-    : 'manual_review_required';
+  // Must strictly match SQL CHECK constraint: ('auto_approved', 'pending_review', 'rejected')
+  const triageStatus = autoApproved ? 'auto_approved' : 'pending_review';
 
   const recordPayload = {
     order_id: orderId,
-    user_id: clerkUserId || 'guest',
+    clerk_user_id: clerkUserId || 'guest',
     reason: userReason,
     evidence_image_url: evidenceImageUrl || null,
     ai_damage_verified: Boolean(visionAnalysis.damageVisible),
@@ -129,7 +133,7 @@ Inspect the uploaded photo and return a JSON object with:
         .from('refund_requests')
         .insert({
           order_id: recordPayload.order_id,
-          user_id: recordPayload.user_id,
+          clerk_user_id: recordPayload.clerk_user_id,
           reason: recordPayload.reason,
           evidence_image_url: recordPayload.evidence_image_url,
           ai_damage_verified: recordPayload.ai_damage_verified,
@@ -142,9 +146,11 @@ Inspect the uploaded photo and return a JSON object with:
 
       if (!error && data) {
         savedRow = data;
+      } else if (error) {
+        console.warn('[Refund Triage] Supabase insert error:', error.message);
       }
-    } catch {
-      // Fallback to localStorage below
+    } catch (err) {
+      console.warn('[Refund Triage] Supabase insert skipped:', err?.message);
     }
   }
 

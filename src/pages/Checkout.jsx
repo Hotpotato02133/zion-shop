@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useUser } from '@clerk/clerk-react'
 import { ArrowLeft, Banknote, CreditCard, Loader2, Lock, ShieldCheck, Tag } from 'lucide-react'
 import { useApp } from '../context/AppContext'
+import { useCurrency } from '../context/CurrencyContext'
 import { useSupabase } from '../context/SupabaseContext'
 import CheckoutSteps from '../components/CheckoutSteps'
 import { computeTotals, readCheckoutExtras, clearCheckoutExtras } from '../lib/pricing'
@@ -42,6 +43,7 @@ const Checkout = () => {
   const { user } = useUser()
   const { supabase, isConfigured } = useSupabase()
   const { cart, isSyncing, resetLocalCart } = useApp()
+  const { currency, formatPrice, isUsd } = useCurrency()
 
   const extras = useMemo(() => readCheckoutExtras(), [])
   const totals = computeTotals(cart, extras.promo)
@@ -230,28 +232,33 @@ const Checkout = () => {
                       <p className="text-sm font-medium truncate">{item.name}</p>
                       <p className="text-xs text-neutral-400">Qty {item.quantity}</p>
                     </div>
-                    <span className="text-sm font-medium tabular-nums">{money(Number(item.price) * item.quantity)}</span>
+                    <span className="text-sm font-medium tabular-nums">{formatPrice(Number(item.price) * item.quantity)}</span>
                   </li>
                 ))}
               </ul>
 
               <div className="space-y-2.5 text-sm border-t border-neutral-100 pt-4">
-                <div className="flex justify-between"><span className="text-neutral-500">Subtotal</span><span className="tabular-nums font-medium">{money(totals.subtotal)}</span></div>
+                <div className="flex justify-between"><span className="text-neutral-500">Subtotal</span><span className="tabular-nums font-medium">{formatPrice(totals.subtotal)}</span></div>
                 {extras.promo && (
                   <div className="flex justify-between text-emerald-700 font-medium">
                     <span className="flex items-center gap-1.5"><Tag size={14} />{extras.promo.code}</span>
-                    <span className="tabular-nums">-{money(totals.discount)}</span>
+                    <span className="tabular-nums">-{formatPrice(totals.discount)}</span>
                   </div>
                 )}
-                <div className="flex justify-between"><span className="text-neutral-500">Tax (8%)</span><span className="tabular-nums font-medium">{money(totals.tax)}</span></div>
+                <div className="flex justify-between"><span className="text-neutral-500">Tax (8%)</span><span className="tabular-nums font-medium">{formatPrice(totals.tax)}</span></div>
                 <div className="flex justify-between">
                   <span className="text-neutral-500">Shipping</span>
-                  <span className="tabular-nums font-medium">{totals.shipping === 0 ? 'Free' : money(totals.shipping)}</span>
+                  <span className="tabular-nums font-medium">{totals.shipping === 0 ? 'Free' : formatPrice(totals.shipping)}</span>
                 </div>
                 <div className="flex justify-between items-baseline border-t border-neutral-100 pt-3">
                   <span className="font-heading text-base font-medium">Total</span>
-                  <span className="font-heading text-2xl font-semibold tabular-nums">{money(totals.total)}</span>
+                  <span className="font-heading text-2xl font-semibold tabular-nums">{formatPrice(totals.total)}</span>
                 </div>
+                {!isUsd && (
+                  <p className="text-[11px] text-neutral-400 text-right tabular-nums">
+                    Displayed in {currency.label} · Billed in USD ({money(totals.total)})
+                  </p>
+                )}
               </div>
 
               {error && (

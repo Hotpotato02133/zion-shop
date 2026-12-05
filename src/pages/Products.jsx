@@ -21,13 +21,18 @@ import {
   ChevronLeft,
   ChevronRight,
   Sparkles,
-  Loader2
+  Loader2,
+  Layers
 } from 'lucide-react'
 import { useApp } from '../context/AppContext'
+import { useCurrency } from '../context/CurrencyContext'
 import { useSupabase } from '../context/SupabaseContext'
 import { useSemanticSearch } from '../hooks/useSemanticSearch'
 import { VisualSearchButton } from '../components/ai/VisualSearchModal'
 import { AiReviewSummaryCard } from '../components/ai/AiReviewSummaryCard'
+import { AiSizeFitAdvisor } from '../components/ai/AiSizeFitAdvisor'
+import { CapsuleOutfitBuilder } from '../components/ai/CapsuleOutfitBuilder'
+import { trackProductView } from '../services/personalizationService'
 
 // Zion Apparel Catalog (local fallback, mirrored from Supabase `products` table)
 const products = [
@@ -479,11 +484,12 @@ const getSizeOptions = (product) => {
 
 const Products = () => {
   const [searchParams, setSearchParams] = useSearchParams()
+  const { formatPrice } = useCurrency()
   const location = useLocation()
   const { user } = useUser()
   const { addToCart, addToWishlist, wishlist } = useApp()
   const { supabase, isConfigured } = useSupabase()
-  const { searchByMeaning, isSearching: isSemanticSearching } = useSemanticSearch(user?.id)
+  const { searchByMeaning, isSearching: isSemanticSearching, aiSummary: semanticAiSummary } = useSemanticSearch(user?.id)
   const [catalog, setCatalog] = useState(products)
   const [aiOverrideProducts, setAiOverrideProducts] = useState(null)
   const [aiBannerInfo, setAiBannerInfo] = useState(null)
@@ -527,6 +533,7 @@ const Products = () => {
   const [quickViewQuantity, setQuickViewQuantity] = useState(1)
   const [quickViewImageIndex, setQuickViewImageIndex] = useState(0)
   const [quickViewSelectedSize, setQuickViewSelectedSize] = useState(null)
+  const [capsuleAnchor, setCapsuleAnchor] = useState(null)
   const [toastMessage, setToastMessage] = useState(null)
 
   // Derived quick-view helpers
@@ -650,8 +657,11 @@ const Products = () => {
     return matchesSearch && matchesCategory
   })
 
-  // Sort products
+  // Sort products (preserve AI semantic/visual relevance ranking when sortBy === 'featured')
   const sortedProducts = [...filteredProducts].sort((a, b) => {
+    if (Array.isArray(aiOverrideProducts) && sortBy === 'featured') {
+      return 0
+    }
     switch (sortBy) {
       case 'price-low':
         return a.price - b.price
@@ -662,7 +672,7 @@ const Products = () => {
       case 'name':
         return a.name.localeCompare(b.name)
       default:
-        return b.id - a.id // Newest / Featured
+        return String(b.id).localeCompare(String(a.id)) // Newest / Featured
     }
   })
 
@@ -672,6 +682,7 @@ const Products = () => {
     setQuickViewQuantity(1)
     setQuickViewImageIndex(0)
     setQuickViewSelectedSize(null)
+    trackProductView(product, user?.id)
     document.body.style.overflow = 'hidden'
   }
 
@@ -844,8 +855,9 @@ const Products = () => {
                       : 'AI Semantic Curation'}
                   </span>
                   <p className="text-xs sm:text-sm font-medium text-white mt-0.5">
-                    {aiBannerInfo.label} ({sortedProducts.length}{' '}
-                    {sortedProducts.length === 1 ? 'match' : 'matches'})
+                    {aiBannerInfo.mode === 'semantic' && semanticAiSummary
+                      ? semanticAiSummary
+                      : `${aiBannerInfo.label} (${sortedProducts.length} ${sortedProducts.length === 1 ? 'match' : 'matches'})`}
                   </p>
                 </div>
               </div>
@@ -864,8 +876,8 @@ const Products = () => {
           <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
             {categories.map((category) => {
               const count = category === 'All' 
-                ? products.length 
-                : products.filter(p => checkCategoryMatch(p, category)).length
+                ? catalog.length 
+                : catalog.filter(p => checkCategoryMatch(p, category)).length
 
               return (
                 <button
@@ -1021,10 +1033,10 @@ const Products = () => {
                     {/* Price & Action Row */}
                     <div className="pt-4 border-t border-gray-50 flex items-center justify-between mt-3">
                       <div className="flex items-baseline gap-2">
-                        <span className="font-heading text-base font-medium tabular-nums text-neutral-950">${product.price}</span>
+                        <span className="font-heading text-base font-medium tabular-nums text-neutral-950">{formatPrice(product.price, { compact: true })}</span>
                         {product.originalPrice && (
                           <span className="text-xs text-gray-400 line-through">
-                            ${product.originalPrice}
+                            {formatPrice(product.originalPrice, { compact: true })}
                           </span>
                         )}
                       </div>
@@ -1192,15 +1204,15 @@ const Products = () => {
 
                   <div className="flex items-baseline gap-3 mb-5">
                     <span className="font-heading text-2xl sm:text-3xl font-medium tabular-nums text-neutral-950">
-                      ${selectedProduct.price}
+                      {formatPrice(selectedProduct.price, { compact: true })}
                     </span>
                     {selectedProduct.originalPrice && (
                       <>
                         <span className="text-sm text-neutral-400 line-through">
-                          ${selectedProduct.originalPrice}
+                          {formatPrice(selectedProduct.originalPrice, { compact: true })}
                         </span>
                         <span className="text-xs font-medium text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
-                          Save ${(selectedProduct.originalPrice - selectedProduct.price).toFixed(0)}
+                          Save {formatPrice(selectedProduct.originalPrice - selectedProduct.price, { whole: true })}
                         </span>
                       </>
                     )}
@@ -1212,6 +1224,26 @@ const Products = () => {
 
                   {/* AI Client Review Consensus & Verified Reviews */}
                   <AiReviewSummaryCard product={selectedProduct} />
+
+                  {/* AI Size & Fit Advisor (wired to Settings sizing profile) */}
+                  <AiSizeFitAdvisor
+                    product={selectedProduct}
+                    availableSizes={quickViewSizeOptions}
+                    selectedSize={quickViewSelectedSize}
+                    onApplySize={(size) => setQuickViewSelectedSize(size)}
+                  />
+
+                  {/* Style This Piece — AI Capsule Outfit Builder Trigger */}
+                  <div className="mb-6">
+                    <button
+                      type="button"
+                      onClick={() => setCapsuleAnchor(selectedProduct)}
+                      className="w-full py-2.5 px-4 rounded-xl border border-neutral-950 bg-white hover:bg-neutral-950 text-neutral-950 hover:text-white text-[11px] font-semibold uppercase tracking-[0.16em] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <Layers size={14} />
+                      <span>Style This Piece · AI Capsule Builder</span>
+                    </button>
+                  </div>
 
                   {/* Size selector */}
                   {quickViewSizeOptions && (
@@ -1306,7 +1338,7 @@ const Products = () => {
                       className="flex-1 bg-neutral-950 text-white py-3.5 px-5 rounded-2xl text-xs font-semibold uppercase tracking-wider hover:bg-black transition-colors flex items-center justify-center gap-2 shadow-lg shadow-black/10"
                     >
                       <ShoppingBag size={16} />
-                      <span>Add to Bag · ${(selectedProduct.price * quickViewQuantity).toFixed(0)}</span>
+                      <span>Add to Bag · {formatPrice(selectedProduct.price * quickViewQuantity, { compact: true })}</span>
                     </motion.button>
 
                     {/* Wishlist Button */}
@@ -1338,6 +1370,14 @@ const Products = () => {
           </div>
         )}
       </AnimatePresence>
+
+      {/* AI Capsule Outfit Builder Modal */}
+      <CapsuleOutfitBuilder
+        isOpen={Boolean(capsuleAnchor)}
+        anchorProduct={capsuleAnchor}
+        catalog={catalog}
+        onClose={() => setCapsuleAnchor(null)}
+      />
 
     </div>
   )

@@ -17,10 +17,13 @@ import {
   Gift
 } from 'lucide-react'
 import { useApp } from '../context/AppContext'
+import { useCurrency } from '../context/CurrencyContext'
 import { useSupabase } from '../context/SupabaseContext'
 import HeroCarousel from '../components/HeroCarousel'
 import ScrollLookbook from '../components/ScrollLookbook'
 import Atelier3DViewer from '../components/Atelier3DViewer'
+import { PersonalizedHomepageFeed } from '../components/ai/PersonalizedHomepageFeed'
+import { CapsuleOutfitBuilder } from '../components/ai/CapsuleOutfitBuilder'
 
 // Zion apparel catalog (local fallback, mirrored from Supabase `products` table)
 const defaultFeaturedProducts = [
@@ -176,12 +179,14 @@ const _testimonials = [
 
 const Home = () => {
   const { addToCart, addToWishlist, wishlist } = useApp()
+  const { formatPrice } = useCurrency()
   const { supabase, isConfigured } = useSupabase()
   const [activeCategory, setActiveCategory] = useState('All')
   const [newsletterEmail, setNewsletterEmail] = useState('')
   const [newsletterSubscribed, setNewsletterSubscribed] = useState(false)
   const [addedItemNotification, setAddedItemNotification] = useState(null)
   const [featuredProducts, setFeaturedProducts] = useState(defaultFeaturedProducts)
+  const [capsuleAnchor, setCapsuleAnchor] = useState(null)
 
   // Fetch featured catalog from Supabase when database is ready, otherwise fall back to local catalog
   useEffect(() => {
@@ -265,7 +270,7 @@ const Home = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
             <div className="space-y-1.5">
               <h3 className="font-heading font-medium text-base text-white">Global Express Freight</h3>
-              <p className="text-base text-neutral-300">Insured express delivery worldwide on all orders over $150.</p>
+              <p className="text-base text-neutral-300">Insured express delivery worldwide on all orders over {formatPrice(150, { whole: true })}.</p>
             </div>
             <div className="space-y-1.5">
               <h3 className="font-heading font-medium text-base text-white">Artisanal Provenance</h3>
@@ -383,6 +388,22 @@ const Home = () => {
           </div>
         </div>
       </section>
+
+      {/* 3B. AI PERSONALIZED VECTOR HOMEPAGE FEED (0 LLM tokens) */}
+      <PersonalizedHomepageFeed
+        catalogFallback={featuredProducts}
+        onAddToCart={handleAddToCartWithToast}
+        onToggleWishlist={handleToggleWishlist}
+        isItemInWishlist={isItemInWishlist}
+        onOpenCapsuleBuilder={(product) => setCapsuleAnchor(product)}
+      />
+
+      {/* AI Capsule Outfit Builder Modal */}
+      <CapsuleOutfitBuilder
+        isOpen={Boolean(capsuleAnchor)}
+        anchorProduct={capsuleAnchor}
+        onClose={() => setCapsuleAnchor(null)}
+      />
 
       {/* 4. SCROLL-TRIGGERED EDITORIAL LOOKBOOK */}
       <ScrollLookbook />
@@ -521,9 +542,9 @@ const Home = () => {
                       {/* Pricing */}
                       <div className="pt-2 flex items-center justify-between">
                         <div className="flex items-baseline gap-2">
-                          <span className="font-heading text-base font-medium tabular-nums text-neutral-950">${product.price}</span>
+                          <span className="font-heading text-base font-medium tabular-nums text-neutral-950">{formatPrice(product.price, { compact: true })}</span>
                           {product.originalPrice && (
-                            <span className="text-sm text-neutral-600 line-through">${product.originalPrice}</span>
+                            <span className="text-sm text-neutral-600 line-through">{formatPrice(product.originalPrice, { compact: true })}</span>
                           )}
                         </div>
                       </div>

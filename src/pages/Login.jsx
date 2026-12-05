@@ -17,6 +17,7 @@ import {
 import { luxuryClerkAppearance } from '../lib/clerkTheme'
 import { captureRedirect, clearRedirect } from '../lib/redirect'
 import { DEMO_ACCOUNTS } from '../lib/demoAccounts'
+import BrandLogo from '../components/BrandLogo'
 
 const isClerkConfigured = Boolean(
   import.meta.env.VITE_CLERK_PUBLISHABLE_KEY &&
@@ -134,10 +135,9 @@ const Login = () => {
           {isClerkConfigured ? (
             <div className="w-full">
               <div className="mb-6 text-center lg:text-left">
-                <div className="inline-flex items-center gap-2 px-3 py-1 bg-neutral-100 text-neutral-800 rounded-full text-xs font-semibold tracking-wider uppercase mb-3">
-                  <Sparkles size={12} />
-                  Atelier Privé
-                </div>
+                <Link to="/" className="inline-flex items-center mb-4" aria-label="Zion | Shop Home">
+                  <BrandLogo variant="black" className="h-10" />
+                </Link>
                 <h1 className="font-heading text-3xl font-semibold tracking-tight text-neutral-900 mb-1">
                   Atelier Client Access
                 </h1>
@@ -195,10 +195,9 @@ const Login = () => {
 
               {/* Brand Monogram & Header */}
               <div className="mb-8">
-                <div className="inline-flex items-center gap-2 px-3 py-1 bg-neutral-100 text-neutral-800 rounded-full text-xs font-semibold tracking-wider uppercase mb-3">
-                  <Sparkles size={12} />
-                  Atelier Privé
-                </div>
+                <Link to="/" className="inline-flex items-center mb-4" aria-label="Zion | Shop Home">
+                  <BrandLogo variant="black" className="h-10" />
+                </Link>
                 <h1 className="font-heading text-3xl sm:text-4xl font-semibold tracking-tight text-neutral-900 mb-2">
                   Welcome Back
                 </h1>
@@ -386,9 +385,9 @@ const Login = () => {
             <blockquote className="font-heading text-2xl xl:text-3xl font-light italic leading-snug mb-6">
               “Simplicity is not the lack of clutter, that's simply a consequence. True simplicity stems from pure purpose and exquisite proportion.”
             </blockquote>
-            <div className="flex items-center gap-4 border-t border-white/20 pt-4">
+            <div className="flex items-center gap-4 border-t border-white/20 pt-5">
               <div>
-                <p className="text-sm font-medium tracking-wider">Atelier Zion International</p>
+                <BrandLogo variant="white" className="h-8 mb-2" />
                 <p className="text-xs text-neutral-400">Exclusive member privileges & private acquisitions</p>
               </div>
             </div>

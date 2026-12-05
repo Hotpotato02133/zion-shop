@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useUser, useClerk } from '@clerk/clerk-react'
 import {
   User,
@@ -70,7 +70,18 @@ export default function Settings() {
   const { supabase, isConfigured } = useSupabase()
   const { isAdmin } = useIsAdmin()
 
-  const [activeTab, setActiveTab] = useState('profile')
+  const [searchParams] = useSearchParams()
+  const initialTab = TABS.some((t) => t.id === searchParams.get('tab'))
+    ? searchParams.get('tab')
+    : 'profile'
+  const [activeTab, setActiveTab] = useState(initialTab)
+
+  useEffect(() => {
+    const requested = searchParams.get('tab')
+    if (requested && TABS.some((t) => t.id === requested)) {
+      setActiveTab(requested)
+    }
+  }, [searchParams])
   const [saveStatus, setSaveStatus] = useState({ state: 'idle', message: '' })
   const [copiedId, setCopiedId] = useState(false)
 

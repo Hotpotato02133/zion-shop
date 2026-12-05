@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Star } from 'lucide-react'
+import { useCurrency } from '../context/CurrencyContext'
 
 const AUTOPLAY_MS = 6500
 
@@ -99,6 +100,7 @@ const contentVariants = {
 }
 
 const HeroCarousel = () => {
+  const { formatPrice } = useCurrency()
   const [[slide, direction], setSlideState] = useState([0, 1])
   const [isPaused, setIsPaused] = useState(false)
   const total = heroSlides.length
@@ -265,7 +267,7 @@ const HeroCarousel = () => {
               {active.spotlight.name}
             </h3>
             <div className="flex items-center justify-between pt-1">
-              <span className="font-heading text-base font-medium tabular-nums text-neutral-950">${active.spotlight.price}</span>
+              <span className="font-heading text-base font-medium tabular-nums text-neutral-950">{formatPrice(active.spotlight.price, { compact: true })}</span>
               <Link to={active.ctaPrimary.to}>
                 <button className="bg-black text-white px-4 py-2 rounded-full text-sm font-semibold hover:bg-neutral-800 transition-colors flex items-center gap-1.5">
                   <span>View Item</span>

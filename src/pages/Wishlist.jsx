@@ -17,10 +17,12 @@ import {
   Star
 } from 'lucide-react'
 import { useApp } from '../context/AppContext'
+import { useCurrency } from '../context/CurrencyContext'
 import { generateWishlistNudge } from '../services/wishlistNudgeService'
 
 const Wishlist = () => {
   const { wishlist, removeFromWishlist, moveToCart, addToCart, clearWishlist } = useApp()
+  const { formatPrice } = useCurrency()
   const { user } = useUser()
   const [toastMessage, setToastMessage] = useState(null)
   const [quickViewProduct, setQuickViewProduct] = useState(null)
@@ -32,31 +34,19 @@ const Wishlist = () => {
       setAiNudge(null)
       return undefined
     }
-    generateWishlistNudge(wishlist, user?.firstName || 'Guest').then((nudge) => {
+    generateWishlistNudge(wishlist, user?.firstName || 'Guest', user?.id).then((nudge) => {
       if (isMounted) setAiNudge(nudge)
     })
     return () => {
       isMounted = false
     }
-  }, [wishlist, user?.firstName])
+  }, [wishlist, user?.firstName, user?.id])
 
   const showToast = (message) => {
     setToastMessage(message)
     setTimeout(() => {
       setToastMessage(null)
     }, 3200)
-  }
-
-  const formatPrice = (price) => {
-    if (typeof price === 'number') {
-      return `$${price.toFixed(2)}`
-    }
-    if (typeof price === 'string') {
-      const clean = price.replace(/[^0-9.-]+/g, '')
-      const num = parseFloat(clean)
-      return !isNaN(num) ? `$${num.toFixed(2)}` : price
-    }
-    return '$0.00'
   }
 
   const parseNumericPrice = (price) => {
@@ -342,7 +332,7 @@ const Wishlist = () => {
                       )}
                       {item.originalPrice && (
                         <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 text-xs font-medium tracking-wide uppercase rounded shadow-sm">
-                          Save ${(item.originalPrice - item.price).toFixed(0)}
+                          Save {formatPrice(parseNumericPrice(item.originalPrice) - parseNumericPrice(item.price), { whole: true })}
                         </span>
                       )}
                     </div>
@@ -543,7 +533,7 @@ const Wishlist = () => {
                           {formatPrice(quickViewProduct.originalPrice)}
                         </span>
                         <span className="text-xs font-medium text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
-                          Save ${(parseNumericPrice(quickViewProduct.originalPrice) - parseNumericPrice(quickViewProduct.price)).toFixed(0)}
+                          Save {formatPrice(parseNumericPrice(quickViewProduct.originalPrice) - parseNumericPrice(quickViewProduct.price), { whole: true })}
                         </span>
                       </>
                     )}

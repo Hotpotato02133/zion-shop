@@ -13,6 +13,7 @@ import {
   Star,
   ArrowRight
 } from 'lucide-react'
+import BrandLogo from './BrandLogo'
 
 const products = [
   {
@@ -135,11 +136,11 @@ export default function LandingPage() {
         <div className="w-full max-w-7xl 2xl:max-w-screen-2xl mx-auto px-4 sm:px-6 md:px-8 lg:px-12 xl:px-16">
           <div className="flex items-center justify-between h-16">
             {/* Logo */}
-            <motion.div 
-              whileHover={{ scale: 1.05 }}
-              className="font-heading text-2xl font-semibold tracking-tight"
+            <motion.div
+              whileHover={{ scale: 1.03 }}
+              className="inline-flex items-center"
             >
-              Maison Noir
+              <BrandLogo variant="black" className="h-9" />
             </motion.div>
 
             {/* Desktop Navigation */}
@@ -550,7 +551,9 @@ export default function LandingPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-12">
             {/* Brand */}
             <div className="sm:col-span-2 lg:col-span-1">
-              <div className="font-heading text-2xl font-semibold mb-6">Maison Noir</div>
+              <div className="mb-6">
+                <BrandLogo variant="white" className="h-10" />
+              </div>
               <p className="text-gray-300 mb-8 max-w-sm leading-relaxed">
                 Refined objects for a considered life. We believe in the power of beautiful, 
                 functional design that stands the test of time.
@@ -649,7 +652,7 @@ export default function LandingPage() {
           <div className="border-t border-gray-800 mt-12 lg:mt-16 pt-8 lg:pt-12">
             <div className="flex flex-col sm:flex-row justify-between items-center gap-4">
               <p className="text-gray-400 text-sm">
-                &copy; 2024 Maison Noir. All rights reserved.
+                &copy; 2026 Zion | Shop. All rights reserved.
               </p>
               <div className="flex space-x-6 text-sm">
                 <a href="#" className="text-gray-400 hover:text-white transition-colors">

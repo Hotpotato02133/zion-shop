@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import { luxuryClerkAppearance } from '../lib/clerkTheme'
 import { captureRedirect, clearRedirect } from '../lib/redirect'
+import BrandLogo from '../components/BrandLogo'
 
 const isClerkConfigured = Boolean(
   import.meta.env.VITE_CLERK_PUBLISHABLE_KEY &&
@@ -122,10 +123,9 @@ const Signup = () => {
           {isClerkConfigured ? (
             <div className="w-full">
               <div className="mb-6 text-center lg:text-left">
-                <div className="inline-flex items-center gap-2 px-3 py-1 bg-neutral-100 text-neutral-800 rounded-full text-xs font-semibold tracking-wider uppercase mb-3">
-                  <Sparkles size={12} />
-                  Private Circle
-                </div>
+                <Link to="/" className="inline-flex items-center mb-4" aria-label="Zion | Shop Home">
+                  <BrandLogo variant="black" className="h-10" />
+                </Link>
                 <h1 className="font-heading text-3xl font-semibold tracking-tight text-neutral-900 mb-1">
                   Request Atelier Membership
                 </h1>
@@ -160,10 +160,9 @@ const Signup = () => {
 
               {/* Brand Header */}
               <div className="mb-6">
-                <div className="inline-flex items-center gap-2 px-3 py-1 bg-neutral-100 text-neutral-800 rounded-full text-xs font-semibold tracking-wider uppercase mb-3">
-                  <Sparkles size={12} />
-                  Private Circle
-                </div>
+                <Link to="/" className="inline-flex items-center mb-4" aria-label="Zion | Shop Home">
+                  <BrandLogo variant="black" className="h-10" />
+                </Link>
                 <h1 className="font-heading text-3xl sm:text-4xl font-semibold tracking-tight text-neutral-900 mb-2">
                   Request Membership
                 </h1>
@@ -421,6 +420,7 @@ const Signup = () => {
           </div>
 
           <div className="max-w-md">
+            <BrandLogo variant="white" className="h-8 mb-5" />
             <h3 className="font-heading text-2xl xl:text-3xl font-light mb-6">
               Privileges of Atelier Membership
             </h3>

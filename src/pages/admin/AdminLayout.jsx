@@ -28,6 +28,7 @@ import { AdminAlertsProvider, useAdminAlerts } from './AdminAlerts'
 import { AdminThemeProvider, useAdminTheme } from '../../context/AdminThemeContext'
 import { formatDateTime } from '../../lib/orders'
 import { luxuryClerkAppearance, luxuryClerkDarkAppearance } from '../../lib/clerkTheme'
+import BrandLogo from '../../components/BrandLogo'
 
 const NAV_ITEMS = [
   { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
@@ -240,24 +241,12 @@ const SidebarContent = ({ onNavigate, onCollapse }) => {
     <div className="flex flex-col h-full justify-between">
       <div>
         {/* Brand Header */}
-        <div className="px-6 py-5 border-b border-neutral-100 dark:border-neutral-800 flex items-center justify-between">
-          <Link to="/admin" onClick={onNavigate} className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 flex items-center justify-center font-bold text-sm tracking-widest font-heading shadow-sm shrink-0">
-              Z
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="font-heading text-base font-semibold tracking-tight text-neutral-950 dark:text-white">
-                  ZION
-                </span>
-                <span className="text-[10px] px-1.5 py-0.2 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 font-medium">
-                  Atelier
-                </span>
-              </div>
-              <p className="text-[10px] uppercase tracking-wider text-neutral-400 dark:text-neutral-500 font-medium -mt-0.5">
-                Control Room
-              </p>
-            </div>
+        <div className="px-6 py-5 border-b border-neutral-100 dark:border-neutral-800 flex items-center justify-between gap-2">
+          <Link to="/admin" onClick={onNavigate} className="flex flex-col items-start gap-1 min-w-0" aria-label="Zion | Shop Admin Control Room">
+            <BrandLogo variant="auto" className="h-8" />
+            <p className="text-[10px] uppercase tracking-wider text-neutral-400 dark:text-neutral-500 font-medium">
+              Control Room
+            </p>
           </Link>
           {onCollapse && (
             <button

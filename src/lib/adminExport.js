@@ -1,4 +1,5 @@
 // Admin helpers: CSV download and printable packing slip.
+import zionLogoBlack from '../assets/zion-logo-black.png'
 
 const escapeCsv = (value) => {
   const text = value == null ? '' : String(value)
@@ -33,7 +34,8 @@ export const printPackingSlip = (order) => {
     <style>body{font:14px/1.5 system-ui,sans-serif;padding:32px;color:#111}h1{font-size:20px;margin:0 0 4px}
     table{width:100%;border-collapse:collapse;margin-top:16px}td,th{padding:8px 0;border-bottom:1px solid #ddd;text-align:left}
     .box{border:2px solid #111;padding:12px;margin-top:16px}.muted{color:#666}</style></head><body>
-    <h1>ZION — Packing slip</h1><p class="muted">Order ${esc(order.order_number)} · ${esc(new Date(order.created_at).toLocaleDateString())}</p>
+    <img src="${esc(zionLogoBlack)}" alt="Zion | Shop" style="height:36px;width:auto;display:block;margin-bottom:8px" />
+    <h1>Packing slip</h1><p class="muted">Order ${esc(order.order_number)} · ${esc(new Date(order.created_at).toLocaleDateString())}</p>
     <div class="box"><strong>Ship to</strong><br>${esc(a.full_name)}<br>${esc(a.phone)}<br>${esc(a.address)}<br>
     ${esc([a.city, a.province, a.postal_code].filter(Boolean).join(', '))}<br>${esc(a.country)}</div>
     <table><thead><tr><th>Item</th><th style="text-align:right">Qty</th></tr></thead><tbody>${rows}</tbody></table>

@@ -10,7 +10,8 @@ import { embedProductInSupabase, embedAllProductsInSupabase } from '../../servic
 const DEFAULT_CATEGORIES = ['Tops', 'Bottoms', 'Outerwear', 'Footwear', 'Accessories']
 const EMPTY = {
   name: '', description: '', price: '', original_price: '', category: 'Tops', tag: '',
-  stock: 10, low_stock_threshold: 5, image_url: '', gallery: '', specs: '', is_active: true
+  stock: 10, low_stock_threshold: 5, image_url: '', gallery: '', specs: '',
+  ai_tags: [], visual_attributes: null, is_active: true
 }
 
 const inputClass = 'w-full p-3 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 dark:placeholder:text-neutral-500 text-sm focus:outline-none focus:ring-2 focus:ring-black dark:focus:ring-white transition-colors'
@@ -72,7 +73,9 @@ const ProductForm = ({ product, categories, onClose, onSaved }) => {
       price: aiListing.price ?? prev.price,
       original_price: aiListing.original_price ?? prev.original_price,
       tag: aiListing.tag ?? prev.tag,
-      specs: aiListing.specsText || prev.specs
+      specs: aiListing.specsText || prev.specs,
+      ai_tags: Array.isArray(aiListing.ai_tags) && aiListing.ai_tags.length > 0 ? aiListing.ai_tags : prev.ai_tags,
+      visual_attributes: aiListing.visual_attributes || prev.visual_attributes
     }))
   }
 
@@ -93,6 +96,8 @@ const ProductForm = ({ product, categories, onClose, onSaved }) => {
       image_url: form.image_url.trim() || null,
       gallery: form.gallery.split('\n').map(s => s.trim()).filter(Boolean),
       specs: parseSpecs(form.specs),
+      ai_tags: Array.isArray(form.ai_tags) ? form.ai_tags : [],
+      visual_attributes: form.visual_attributes || null,
       is_active: form.is_active
     }
 

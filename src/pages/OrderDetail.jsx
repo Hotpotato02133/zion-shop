@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Ban, CheckCircle2, Clock, ShieldCheck, Sparkles, Truck } from 'lucide-react'
 import { useSupabase } from '../context/SupabaseContext'
+import { useCurrency } from '../context/CurrencyContext'
 import OrderActions from '../components/orders/OrderActions'
 import StatusBadge from '../components/orders/StatusBadge'
 import CheckoutSteps from '../components/CheckoutSteps'
@@ -16,7 +17,6 @@ import {
   isCancelledByCustomer,
   isCodOrder,
   isCodOrderApproved,
-  money,
   sortOrderEvents
 } from '../lib/orders'
 import { subscribeOrderSync } from '../lib/orderSync'
@@ -26,6 +26,7 @@ const OrderDetail = () => {
   const { orderId } = useParams()
   const [searchParams] = useSearchParams()
   const { supabase, isConfigured } = useSupabase()
+  const { formatPrice } = useCurrency()
   const [order, setOrder] = useState(null)
   const [refundTriage, setRefundTriage] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -153,7 +154,7 @@ const OrderDetail = () => {
   const getCodPaymentSubtitle = () => {
     if (order.status === 'cancelled') return 'Voided · Order cancelled'
     if (order.payment_status === 'paid' || order.status === 'completed') return 'Paid upon delivery'
-    if (order.status === 'to_receive') return `Pay ${money(order.total)} cash upon delivery`
+    if (order.status === 'to_receive') return `Pay ${formatPrice(order.total)} cash upon delivery`
     if (codApproved) return 'Approved by store · Pay upon delivery'
     return 'Awaiting store approval · Pay upon delivery'
   }
@@ -293,7 +294,7 @@ const OrderDetail = () => {
                   <p className="text-indigo-800 leading-relaxed">
                     {order.courier ? `Dispatched via ${order.courier}` : 'Your package is on its way to your delivery address'}
                     {order.tracking_number ? ` (Tracking: ${order.tracking_number})` : ''}.
-                    {isCod ? ` Please prepare ${money(order.total)} in cash for the courier.` : ''} Once it arrives, click <strong>Order received</strong> above.
+                    {isCod ? ` Please prepare ${formatPrice(order.total)} in cash for the courier.` : ''} Once it arrives, click <strong>Order received</strong> above.
                   </p>
                 </div>
               </div>
@@ -367,21 +368,21 @@ const OrderDetail = () => {
                   {item.image_url && <img src={item.image_url} alt="" className="w-14 h-16 rounded-lg object-cover bg-neutral-100" />}
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium">{item.name}</p>
-                    <p className="text-xs text-neutral-400">{money(item.price)} × {item.quantity}</p>
+                    <p className="text-xs text-neutral-400">{formatPrice(item.price)} × {item.quantity}</p>
                   </div>
-                  <span className="text-sm font-medium tabular-nums">{money(item.price * item.quantity)}</span>
+                  <span className="text-sm font-medium tabular-nums">{formatPrice(item.price * item.quantity)}</span>
                 </li>
               ))}
             </ul>
 
             <dl className="space-y-2 text-sm">
-              <div className="flex justify-between"><dt className="text-neutral-500">Subtotal</dt><dd className="tabular-nums font-medium">{money(order.subtotal)}</dd></div>
+              <div className="flex justify-between"><dt className="text-neutral-500">Subtotal</dt><dd className="tabular-nums font-medium">{formatPrice(order.subtotal)}</dd></div>
               {Number(order.discount) > 0 && (
-                <div className="flex justify-between text-emerald-700"><dt>Discount {order.promo_code && `(${order.promo_code})`}</dt><dd className="tabular-nums font-medium">-{money(order.discount)}</dd></div>
+                <div className="flex justify-between text-emerald-700"><dt>Discount {order.promo_code && `(${order.promo_code})`}</dt><dd className="tabular-nums font-medium">-{formatPrice(order.discount)}</dd></div>
               )}
-              <div className="flex justify-between"><dt className="text-neutral-500">Tax</dt><dd className="tabular-nums font-medium">{money(order.tax)}</dd></div>
-              <div className="flex justify-between"><dt className="text-neutral-500">Shipping</dt><dd className="tabular-nums font-medium">{Number(order.shipping_fee) === 0 ? 'Free' : money(order.shipping_fee)}</dd></div>
-              <div className="flex justify-between border-t border-neutral-100 pt-3 font-heading text-base font-semibold"><dt>Total</dt><dd className="tabular-nums">{money(order.total)}</dd></div>
+              <div className="flex justify-between"><dt className="text-neutral-500">Tax</dt><dd className="tabular-nums font-medium">{formatPrice(order.tax)}</dd></div>
+              <div className="flex justify-between"><dt className="text-neutral-500">Shipping</dt><dd className="tabular-nums font-medium">{Number(order.shipping_fee) === 0 ? 'Free' : formatPrice(order.shipping_fee)}</dd></div>
+              <div className="flex justify-between border-t border-neutral-100 pt-3 font-heading text-base font-semibold"><dt>Total</dt><dd className="tabular-nums">{formatPrice(order.total)}</dd></div>
             </dl>
           </section>
 

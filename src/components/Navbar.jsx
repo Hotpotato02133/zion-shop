@@ -21,13 +21,12 @@ import {
 import { SignedIn, SignedOut } from '@clerk/clerk-react'
 import AccountMenu from './AccountMenu'
 import { useApp } from '../context/AppContext'
+import { useCurrency } from '../context/CurrencyContext'
+import { FREE_SHIPPING_OVER } from '../lib/pricing'
 import { VisualSearchButton } from './ai/VisualSearchModal'
+import BrandLogo from './BrandLogo'
 
-const ANNOUNCEMENTS = [
-  'Complimentary express courier on orders over $150 · 30-day returns',
-  'Autumn / Winter 2026 Collection now available in limited atelier runs',
-  'Private styling and bespoke sizing consultations available'
-]
+const ANNOUNCEMENT_COUNT = 3
 
 const FEATURED_COLLECTIONS = [
   {
@@ -63,6 +62,13 @@ const Navbar = () => {
   const location = useLocation()
   const navigate = useNavigate()
   const { cart, cartCount, wishlistCount, removeFromCart } = useApp()
+  const { currency, currencies, setCurrency, formatPrice } = useCurrency()
+
+  const announcements = [
+    `Complimentary express courier on orders over ${formatPrice(FREE_SHIPPING_OVER, { whole: true })} · 30-day returns`,
+    'Autumn / Winter 2026 Collection now available in limited atelier runs',
+    'Private styling and bespoke sizing consultations available'
+  ]
 
   // Navbar states
   const [isScrolled, setIsScrolled] = useState(false)
@@ -73,13 +79,13 @@ const Navbar = () => {
   const [isCollectionsHovered, setIsCollectionsHovered] = useState(false)
   const [isAccountOpen, setIsAccountOpen] = useState(false)
   const [isMiniBagOpen, setIsMiniBagOpen] = useState(false)
-  const [selectedCurrency, setSelectedCurrency] = useState('USD ($)')
   const [isCurrencyOpen, setIsCurrencyOpen] = useState(false)
 
   const searchInputRef = useRef(null)
   const accountRef = useRef(null)
   const miniBagRef = useRef(null)
   const collectionsRef = useRef(null)
+  const currencyRef = useRef(null)
 
   // Track scroll position for header glass elevation & sticky behavior
   useEffect(() => {
@@ -94,7 +100,7 @@ const Navbar = () => {
   // Rotate announcement bar every 5 seconds
   useEffect(() => {
     const interval = setInterval(() => {
-      setActiveAnnouncement((prev) => (prev + 1) % ANNOUNCEMENTS.length)
+      setActiveAnnouncement((prev) => (prev + 1) % ANNOUNCEMENT_COUNT)
     }, 5000)
     return () => clearInterval(interval)
   }, [])
@@ -106,6 +112,7 @@ const Navbar = () => {
     setIsCollectionsHovered(false)
     setIsAccountOpen(false)
     setIsMiniBagOpen(false)
+    setIsCurrencyOpen(false)
   }, [location.pathname])
 
   // Focus search input when search overlay opens
@@ -117,7 +124,7 @@ const Navbar = () => {
     }
   }, [isSearchOpen])
 
-  // Close dropdowns when clicking outside
+  // Close dropdowns when clicking outside or pressing Escape
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (accountRef.current && !accountRef.current.contains(e.target)) {
@@ -126,9 +133,23 @@ const Navbar = () => {
       if (miniBagRef.current && !miniBagRef.current.contains(e.target)) {
         setIsMiniBagOpen(false)
       }
+      if (currencyRef.current && !currencyRef.current.contains(e.target)) {
+        setIsCurrencyOpen(false)
+      }
+    }
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setIsCurrencyOpen(false)
+        setIsAccountOpen(false)
+        setIsMiniBagOpen(false)
+      }
     }
     document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
   }, [])
 
   // Handle Search Submission
@@ -155,8 +176,6 @@ const Navbar = () => {
     }
     return acc + (p * (item.quantity || 1))
   }, 0)
-
-  const formatCurrency = (val) => `$${val.toFixed(2)}`
 
   const navLinks = [
     { label: 'All Pieces', path: '/products' },
@@ -193,40 +212,64 @@ const Navbar = () => {
   return (
     <>
       {/* 1. Top Announcement & Utility Bar */}
-      <div data-ui className="w-full bg-neutral-950 text-neutral-300 text-xs font-normal relative z-40">
+      <div data-ui className="w-full bg-neutral-950 text-neutral-300 text-xs font-normal relative z-[60]">
         <div className="w-full max-w-7xl 2xl:max-w-screen-2xl mx-auto px-4 sm:px-6 md:px-8 lg:px-12 xl:px-16 h-8 sm:h-9 flex items-center justify-between">
           {/* Left: Region & Currency Selector */}
-          <div className="relative hidden md:flex items-center gap-2">
+          <div ref={currencyRef} className="relative flex items-center gap-2 shrink-0">
             <button
-              onClick={() => setIsCurrencyOpen(!isCurrencyOpen)}
-              className="flex items-center gap-1.5 text-neutral-400 hover:text-white transition-colors text-xs"
+              type="button"
+              onClick={() => setIsCurrencyOpen((prev) => !prev)}
+              aria-expanded={isCurrencyOpen}
+              aria-haspopup="listbox"
+              aria-label={`Select currency, currently ${currency.label}`}
+              className="flex items-center gap-1.5 text-neutral-300 hover:text-white transition-colors text-xs cursor-pointer py-1"
             >
               <Globe size={13} />
-              <span>{selectedCurrency}</span>
-              <ChevronDown size={11} className={`transform transition-transform ${isCurrencyOpen ? 'rotate-180' : ''}`} />
+              <span>{currency.label}</span>
+              <ChevronDown size={11} className={`transform transition-transform duration-150 ${isCurrencyOpen ? 'rotate-180' : ''}`} />
             </button>
 
-            {isCurrencyOpen && (
-              <div className="absolute top-full left-0 mt-1 w-32 bg-neutral-900 border border-neutral-800 rounded-lg py-1 z-50 text-neutral-300">
-                {['USD ($)', 'EUR (€)', 'GBP (£)', 'JPY (¥)'].map((curr) => (
-                  <button
-                    key={curr}
-                    onClick={() => {
-                      setSelectedCurrency(curr)
-                      setIsCurrencyOpen(false)
-                    }}
-                    className="w-full text-left px-3 py-1.5 text-xs hover:bg-neutral-800 hover:text-white transition-colors flex items-center justify-between"
-                  >
-                    <span>{curr}</span>
-                    {selectedCurrency === curr && <Check size={11} className="text-white" />}
-                  </button>
-                ))}
-              </div>
-            )}
+            <AnimatePresence>
+              {isCurrencyOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.14 }}
+                  role="listbox"
+                  aria-label="Currency"
+                  className="absolute top-full left-0 mt-1.5 w-36 bg-neutral-950 border border-neutral-800 rounded-xl py-1.5 shadow-2xl z-[65] text-neutral-300"
+                >
+                  {currencies.map((curr) => {
+                    const isSelected = currency.code === curr.code
+                    return (
+                      <button
+                        key={curr.code}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => {
+                          setCurrency(curr.code)
+                          setIsCurrencyOpen(false)
+                        }}
+                        className={`w-full text-left px-3 py-1.5 text-xs transition-colors flex items-center justify-between cursor-pointer ${
+                          isSelected
+                            ? 'bg-neutral-800/90 text-white font-medium'
+                            : 'hover:bg-neutral-900 hover:text-white'
+                        }`}
+                      >
+                        <span>{curr.label}</span>
+                        {isSelected && <Check size={12} className="text-white" />}
+                      </button>
+                    )
+                  })}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           {/* Center: Rotating Announcement Ticker */}
-          <div className="flex-1 flex justify-center items-center overflow-hidden h-full px-2 text-center">
+          <div className="flex-1 flex justify-center items-center overflow-hidden h-full px-3 text-center">
             <AnimatePresence mode="wait">
               <motion.div
                 key={activeAnnouncement}
@@ -236,30 +279,16 @@ const Navbar = () => {
                 transition={{ duration: 0.25 }}
                 className="flex items-center justify-center text-neutral-300 text-xs truncate"
               >
-                <span className="truncate">{ANNOUNCEMENTS[activeAnnouncement]}</span>
+                <span className="truncate">{announcements[activeAnnouncement]}</span>
               </motion.div>
             </AnimatePresence>
           </div>
 
-          {/* Right: Atelier Service & Contact Shortcuts */}
-          <div className="hidden md:flex items-center gap-5 text-neutral-400 text-xs">
-            <Link to="/products" className="hover:text-white transition-colors">
-              Lookbook
+          {/* Right: Order Tracking Shortcut */}
+          <div className="hidden md:flex items-center text-neutral-300 text-xs shrink-0">
+            <Link to="/orders" className="hover:text-white transition-colors">
+              My Orders
             </Link>
-            <Link to="/wishlist" className="hover:text-white transition-colors flex items-center gap-1">
-              <span>Private Reserve</span>
-              {wishlistCount > 0 && <span className="text-white font-medium">({wishlistCount})</span>}
-            </Link>
-            <SignedIn>
-              <Link to="/orders" className="hover:text-white transition-colors">
-                My Orders
-              </Link>
-            </SignedIn>
-            <SignedOut>
-              <Link to="/login" className="hover:text-white transition-colors">
-                Client Portal
-              </Link>
-            </SignedOut>
           </div>
         </div>
       </div>
@@ -288,13 +317,11 @@ const Navbar = () => {
               </div>
 
               {/* Brand Logotype */}
-              <Link to="/" className="inline-block group text-left">
-                <span className="font-heading text-2xl sm:text-3xl font-semibold tracking-tight text-neutral-950 block transition-transform group-hover:scale-[1.02]">
-                  ZION
-                </span>
-                <span className="text-xs font-medium tracking-normal text-neutral-500 block -mt-0.5">
-                  Atelier Privé
-                </span>
+              <Link to="/" className="inline-flex items-center group" aria-label="Zion | Shop Home">
+                <BrandLogo
+                  variant="black"
+                  className="h-9 sm:h-10 transition-transform duration-200 group-hover:scale-[1.02]"
+                />
               </Link>
             </div>
 
@@ -582,7 +609,7 @@ const Navbar = () => {
                                       {item.name}
                                     </h5>
                                     <p className="text-xs text-neutral-500 tabular-nums">
-                                      Qty: {item.quantity} × {typeof item.price === 'number' ? `$${item.price.toFixed(2)}` : item.price}
+                                      Qty: {item.quantity} × {formatPrice(item.price)}
                                     </p>
                                   </div>
                                   <button
@@ -607,7 +634,7 @@ const Navbar = () => {
                             <div className="flex justify-between items-center text-xs">
                               <span className="text-neutral-500">Estimated Subtotal</span>
                               <span className="font-semibold text-neutral-900 text-sm tabular-nums">
-                                {formatCurrency(cartSubtotal)}
+                                {formatPrice(cartSubtotal)}
                               </span>
                             </div>
 
@@ -643,7 +670,7 @@ const Navbar = () => {
       {/* 3. Interactive Search Modal / Slide-Down Overlay */}
       <AnimatePresence>
         {isSearchOpen && (
-          <div className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4">
+          <div className="fixed inset-0 z-[70] flex items-start justify-center pt-16 sm:pt-24 px-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -758,7 +785,7 @@ const Navbar = () => {
       {/* 4. Mobile Slide-Over Navigation Drawer */}
       <AnimatePresence>
         {isMobileMenuOpen && (
-          <div className="fixed inset-0 z-50 lg:hidden">
+          <div className="fixed inset-0 z-[70] lg:hidden">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -777,14 +804,14 @@ const Navbar = () => {
               {/* Drawer Header */}
               <div>
                 <div className="p-6 border-b border-neutral-100 flex items-center justify-between">
-                  <div>
-                    <span className="font-heading text-xl font-semibold tracking-tight text-neutral-900 block">
-                      ZION
-                    </span>
-                    <span className="text-xs font-medium tracking-wide uppercase text-neutral-400">
-                      Atelier Privé
-                    </span>
-                  </div>
+                  <Link
+                    to="/"
+                    onClick={() => setIsMobileMenuOpen(false)}
+                    className="inline-flex items-center"
+                    aria-label="Zion | Shop Home"
+                  >
+                    <BrandLogo variant="black" className="h-8" />
+                  </Link>
                   <button
                     onClick={() => setIsMobileMenuOpen(false)}
                     className="p-2 text-neutral-400 hover:text-black rounded-lg hover:bg-neutral-100 transition-colors"
@@ -901,10 +928,21 @@ const Navbar = () => {
                 </SignedOut>
 
                 <div className="flex items-center justify-between text-xs text-neutral-500 pt-2">
-                  <span className="flex items-center gap-1.5">
+                  <label className="flex items-center gap-1.5">
                     <Globe size={13} />
-                    <span>Global Delivery (USD)</span>
-                  </span>
+                    <select
+                      aria-label="Select currency"
+                      value={currency.code}
+                      onChange={(e) => setCurrency(e.target.value)}
+                      className="bg-transparent text-xs font-medium text-neutral-700 focus:outline-none cursor-pointer"
+                    >
+                      {currencies.map((curr) => (
+                        <option key={curr.code} value={curr.code}>
+                          {curr.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <span className="flex items-center gap-1 text-emerald-600 font-medium">
                     <ShieldCheck size={13} />
                     <span>Secure SSL</span>

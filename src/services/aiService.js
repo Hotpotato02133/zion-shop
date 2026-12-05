@@ -4,12 +4,35 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase'
 
 const GEMINI_API_KEY = import.meta.env.VITE_GEMINI_API_KEY
 const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models'
+const PREFER_AI_PROXY = import.meta.env.VITE_USE_AI_PROXY === 'true'
 
-export const isAiConfigured = Boolean(
+const hasDirectGeminiKey = Boolean(
   GEMINI_API_KEY &&
   !GEMINI_API_KEY.includes('your_free_google_ai_studio_key') &&
   !GEMINI_API_KEY.includes('your-free-google-ai-studio-key')
 )
+
+// Track whether the Supabase `ai-proxy` Edge Function is reachable in this session
+let aiProxyUnavailable = false
+
+export const isAiConfigured = Boolean(
+  hasDirectGeminiKey || (isSupabaseConfigured && PREFER_AI_PROXY)
+)
+
+/**
+ * Normalize product.specs (which may be a plain object { Material: '...' } or string array)
+ * into clean human-readable lines.
+ */
+export function formatSpecsLines(specs) {
+  if (!specs) return []
+  if (Array.isArray(specs)) return specs.filter(Boolean).map(String)
+  if (typeof specs === 'object') {
+    return Object.entries(specs)
+      .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
+      .map(([k, v]) => `${k}: ${v}`)
+  }
+  return []
+}
 
 // In-memory rate-limit window fallback (protects 15 RPM quota even before SQL migration is run)
 const memoryRateWindow = new Map()
@@ -310,9 +333,9 @@ export function normalizeCatalogProduct(row) {
 }
 
 /**
- * Fetch active catalog from Supabase or return the normalized 19-piece fallback catalog.
+ * Fetch active catalog from Supabase or return the normalized fallback catalog.
  */
-export async function getLiveOrFallbackCatalog(client = supabase) {
+export async function getLiveOrFallbackCatalog(client = supabase, fallbackOverride = null) {
   if (isSupabaseConfigured && client) {
     try {
       const { data, error } = await client.from('products').select('*').eq('is_active', true)
@@ -323,7 +346,10 @@ export async function getLiveOrFallbackCatalog(client = supabase) {
       console.warn('[Zion AI] Falling back to local catalog:', err?.message)
     }
   }
-  return FALLBACK_ATELIER_CATALOG.map(normalizeCatalogProduct)
+  const source = Array.isArray(fallbackOverride) && fallbackOverride.length > 0
+    ? fallbackOverride
+    : FALLBACK_ATELIER_CATALOG
+  return source.map(normalizeCatalogProduct)
 }
 
 /**
@@ -494,15 +520,92 @@ export function fileToGenerativePart(file) {
 }
 
 /**
- * Generate a 768-dimensional vector embedding using gemini-embedding-001 (Free)
- * Falls back to text-embedding-004 if needed.
+ * Helper: Fetch a remote HTTPS image URL and convert to a Gemini inlineData part.
+ * Uses the `ai-proxy` Edge Function first (avoids CORS issues), falling back to direct fetch.
  */
-export async function generateTextEmbedding(text) {
-  if (!isAiConfigured) {
-    throw new Error('VITE_GEMINI_API_KEY is not configured.')
+export async function fetchRemoteImageAsPart(imageUrl, client = supabase) {
+  if (!imageUrl || typeof imageUrl !== 'string') return null
+  const trimmed = imageUrl.trim()
+  if (!trimmed.startsWith('https://')) return null
+
+  // 1. Try server-side Edge Function proxy first when available
+  if (isSupabaseConfigured && client && !aiProxyUnavailable) {
+    try {
+      const { data, error } = await client.functions.invoke('ai-proxy', {
+        body: { action: 'fetch_image_b64', imageUrl: trimmed, feature: 'admin_autofill_image' }
+      })
+      if (!error && data?.inlineData?.data) {
+        return { inlineData: data.inlineData }
+      }
+    } catch {
+      // Fall through to browser fetch
+    }
   }
 
-  const embeddingModels = ['gemini-embedding-001', 'text-embedding-004']
+  // 2. Browser CORS fetch fallback (works for Unsplash & public Supabase Storage buckets)
+  try {
+    const res = await fetch(trimmed)
+    if (!res.ok) return null
+    const blob = await res.blob()
+    if (!blob.type.startsWith('image/')) return null
+    return await fileToGenerativePart(blob)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Invoke the server-side `ai-proxy` Supabase Edge Function (keeps GEMINI_API_KEY off the client).
+ */
+async function invokeAiProxy(body, client = supabase) {
+  if (!isSupabaseConfigured || !client || aiProxyUnavailable) return null
+  try {
+    const { data, error } = await client.functions.invoke('ai-proxy', { body })
+    if (error) {
+      const msg = String(error?.message || '')
+      // Mark proxy unavailable only if the function is not deployed or missing secret
+      if (msg.includes('404') || msg.includes('Failed to send') || msg.includes('not configured')) {
+        aiProxyUnavailable = true
+      }
+      if (msg.includes('too quickly') || msg.includes('429')) {
+        throw new Error('You are making AI requests too quickly. Please wait a few seconds.')
+      }
+      return null
+    }
+    if (data?.error) {
+      if (String(data.error).includes('too quickly')) {
+        throw new Error(data.error)
+      }
+      if (String(data.error).includes('not configured')) {
+        aiProxyUnavailable = true
+      }
+      return null
+    }
+    return data
+  } catch (err) {
+    if (err?.message?.includes('too quickly')) throw err
+    return null
+  }
+}
+
+/**
+ * Generate a 768-dimensional vector embedding using gemini-embedding-001 (Free)
+ * Proxies through Supabase Edge Function `ai-proxy` when enabled, or uses direct key in local dev.
+ */
+export async function generateTextEmbedding(text, { client = supabase, feature = 'embedding' } = {}) {
+  const shouldTryProxy = isSupabaseConfigured && !aiProxyUnavailable && (PREFER_AI_PROXY || !hasDirectGeminiKey)
+  if (shouldTryProxy) {
+    const proxied = await invokeAiProxy({ action: 'embed', text, feature }, client)
+    if (Array.isArray(proxied?.values) && proxied.values.length > 0) {
+      return proxied.values
+    }
+  }
+
+  if (!hasDirectGeminiKey) {
+    throw new Error('Gemini AI is not configured. Deploy the ai-proxy Edge Function or set VITE_GEMINI_API_KEY.')
+  }
+
+  const embeddingModels = ['gemini-embedding-001']
   let lastError = null
 
   for (const modelName of embeddingModels) {
@@ -543,76 +646,102 @@ function parseStrictJson(rawText) {
 }
 
 /**
- * Call Gemini Flash for JSON or text responses (supports optional image input).
- * Supports both { prompt, imageParts, responseMimeType } and { userPrompt, imagePart, jsonMode }.
- * Automatically negotiates across Gemini 3.5/3.6/3.7/3.8 Flash models and retries on 404/503.
+ * Call Gemini Flash for JSON or text responses (supports optional image input & multi-turn `contents`).
+ * Proxies through Supabase Edge Function `ai-proxy` when enabled; falls back to direct dev key if configured.
  */
 export async function callGeminiFlash({
   systemInstruction,
+  contents = null,
   prompt,
   userPrompt,
   imagePart = null,
   imageParts = null,
   responseMimeType = null,
   jsonMode = true,
-  temperature = 0.2
+  temperature = 0.2,
+  feature = 'generate',
+  client = supabase
 }) {
-  if (!isAiConfigured) {
-    throw new Error('VITE_GEMINI_API_KEY is not configured.')
-  }
-
   const textPrompt = prompt ?? userPrompt ?? ''
   const isJson = responseMimeType
     ? responseMimeType === 'application/json'
     : Boolean(jsonMode)
 
-  const parts = [{ text: textPrompt }]
-  if (Array.isArray(imageParts) && imageParts.length > 0) {
-    parts.push(...imageParts.filter(Boolean))
-  } else if (imagePart) {
-    parts.push(imagePart)
+  let resolvedContents = contents
+  if (!Array.isArray(resolvedContents) || resolvedContents.length === 0) {
+    const parts = [{ text: textPrompt }]
+    if (Array.isArray(imageParts) && imageParts.length > 0) {
+      parts.push(...imageParts.filter(Boolean))
+    } else if (imagePart) {
+      parts.push(imagePart)
+    }
+    resolvedContents = [{ role: 'user', parts }]
   }
 
-  const payload = {
-    systemInstruction: systemInstruction
-      ? { parts: [{ text: systemInstruction }] }
-      : undefined,
-    contents: [{ role: 'user', parts }],
-    generationConfig: {
-      temperature,
-      responseMimeType: isJson ? 'application/json' : 'text/plain'
+  let rawText = ''
+
+  // 1. Prefer server-side Supabase Edge Function proxy when configured
+  const shouldTryProxy = isSupabaseConfigured && !aiProxyUnavailable && (PREFER_AI_PROXY || !hasDirectGeminiKey)
+  if (shouldTryProxy) {
+    const proxied = await invokeAiProxy(
+      {
+        action: 'generate',
+        feature,
+        systemInstruction,
+        contents: resolvedContents,
+        responseMimeType: isJson ? 'application/json' : 'text/plain',
+        temperature
+      },
+      client
+    )
+    if (proxied?.text) {
+      rawText = proxied.text
     }
   }
 
-  const flashModels = [
-    'gemini-3.5-flash',
-    'gemini-3.5-flash-lite',
-    'gemini-3.6-flash',
-    'gemini-3.7-flash',
-    'gemini-3.8-flash',
-    'gemini-flash-latest'
-  ]
-  let rawText = ''
-  let lastError = null
+  // 2. Direct Gemini REST fallback for local development
+  if (!rawText) {
+    if (!hasDirectGeminiKey) {
+      throw new Error('Gemini AI is not configured. Deploy the ai-proxy Edge Function or set VITE_GEMINI_API_KEY.')
+    }
 
-  for (const modelName of flashModels) {
-    try {
-      const url = `${GEMINI_BASE_URL}/${modelName}:generateContent?key=${GEMINI_API_KEY}`
-      const response = await axios.post(url, payload)
-      rawText = response.data?.candidates?.[0]?.content?.parts?.[0]?.text || ''
-      if (rawText) break
-    } catch (err) {
-      lastError = err
-      const status = err?.response?.status
-      // Try next Flash model on 404 (retired), 400, 429, or 503 (temporary demand spike)
-      if (status && ![400, 404, 429, 503].includes(status)) {
-        break
+    const payload = {
+      systemInstruction: systemInstruction
+        ? { parts: [{ text: systemInstruction }] }
+        : undefined,
+      contents: resolvedContents,
+      generationConfig: {
+        temperature,
+        responseMimeType: isJson ? 'application/json' : 'text/plain'
       }
     }
-  }
 
-  if (!rawText) {
-    throw lastError || new Error('No response received from Gemini AI.')
+    const flashModels = [
+      'gemini-3.5-flash',
+      'gemini-3.5-flash-lite',
+      'gemini-flash-latest'
+    ]
+    let lastError = null
+
+    for (const modelName of flashModels) {
+      try {
+        const url = `${GEMINI_BASE_URL}/${modelName}:generateContent?key=${GEMINI_API_KEY}`
+        const response = await axios.post(url, payload)
+        rawText = response.data?.candidates?.[0]?.content?.parts?.[0]?.text || ''
+        if (rawText) break
+      } catch (err) {
+        lastError = err
+        const status = err?.response?.status
+        // Try next Flash model on 404 (retired), 400, 429, or 503 (temporary demand spike)
+        if (status && ![400, 404, 429, 503].includes(status)) {
+          break
+        }
+      }
+    }
+
+    if (!rawText) {
+      throw lastError || new Error('No response received from Gemini AI.')
+    }
   }
 
   if (isJson) {

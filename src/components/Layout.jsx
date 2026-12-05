@@ -10,6 +10,7 @@ import {
   Youtube
 } from 'lucide-react'
 import Navbar from './Navbar'
+import BrandLogo from './BrandLogo'
 import { ZionShoppingAssistant } from './ai/ZionShoppingAssistant'
 
 const Layout = ({ children }) => {
@@ -49,14 +50,9 @@ const Layout = ({ children }) => {
 
             {/* Brand Manifesto */}
             <div className="col-span-2">
-              <div className="flex items-center gap-2 mb-4">
-                <span className="font-heading text-2xl font-semibold tracking-tight text-white">
-                  ZION
-                </span>
-                <span className="text-xs px-2 py-0.5 rounded bg-neutral-900 border border-neutral-800 text-neutral-300 font-medium">
-                  Atelier
-                </span>
-              </div>
+              <Link to="/" className="inline-flex items-center mb-5" aria-label="Zion | Shop Home">
+                <BrandLogo variant="white" className="h-10 sm:h-11" />
+              </Link>
               <p className="text-neutral-300 text-base leading-relaxed max-w-sm mb-6">
                 An international atelier dedicated to understated luxury, architectural permanence, and handcrafted materials sourced across Biella, Florence, and Tokyo.
               </p>
@@ -122,9 +118,9 @@ const Layout = ({ children }) => {
                 <Link to="/login" className="block text-neutral-400 hover:text-white transition-colors">
                   Member Portal & Tracking
                 </Link>
-                <a href="#concierge" className="block text-neutral-400 hover:text-white transition-colors">
+                <Link to="/settings?tab=sizing" className="block text-neutral-400 hover:text-white transition-colors">
                   Bespoke Sizing Consultation
-                </a>
+                </Link>
                 <a href="#returns" className="block text-neutral-400 hover:text-white transition-colors">
                   Complimentary 30-Day Returns
                 </a>
@@ -151,15 +147,15 @@ const Layout = ({ children }) => {
           </div>
         </div>
 
-        {/* Submerged 50% Monumental Brandmark Bedrock (Modern Luxury Footer Trend) */}
+        {/* Submerged Monumental Brandmark Bedrock (Modern Luxury Footer Trend) */}
         <div className="w-full overflow-hidden select-none pointer-events-none mt-auto">
-          <div className="w-full flex justify-center items-start overflow-hidden h-[11.5vw] sm:h-[12vw] md:h-[12.5vw] 2xl:h-[13vw] leading-none">
-            <span
+          <div className="w-full flex justify-center items-start overflow-hidden h-[12vw] sm:h-[13vw] md:h-[14vw] max-h-[200px] leading-none px-4">
+            <BrandLogo
+              variant="white"
+              alt=""
               aria-hidden="true"
-              className="font-heading font-black text-[25vw] tracking-tighter text-neutral-800 leading-[0.75] block text-center uppercase select-none transform translate-y-[-2%]"
-            >
-              ZION
-            </span>
+              className="w-[82vw] max-w-[1200px] h-auto opacity-[0.09] select-none transform translate-y-[4%]"
+            />
           </div>
         </div>
       </footer>

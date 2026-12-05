@@ -1,5 +1,10 @@
 import { supabase as defaultSupabase } from '../lib/supabaseClient';
-import { isAiConfigured, callGeminiFlash } from './aiService';
+import {
+  isAiConfigured,
+  callGeminiFlash,
+  checkAndLogRateLimit,
+  formatSpecsLines,
+} from './aiService';
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -15,7 +20,7 @@ function getSummaryCacheKey(productId) {
 function buildSeedReviewsForProduct(product) {
   const name = product?.name || 'Atelier Piece';
   const category = product?.category || 'Collection';
-  const specs = Array.isArray(product?.specs) ? product.specs : [];
+  const specs = formatSpecsLines(product?.specs);
   const primarySpec = specs[0] || 'Heavyweight monochrome construction';
   const secondarySpec = specs[1] || 'Architectural tailored silhouette';
 
@@ -56,7 +61,7 @@ function buildSeedReviewsForProduct(product) {
 }
 
 function buildDeterministicSummary(product, reviews) {
-  const specs = Array.isArray(product?.specs) ? product.specs : [];
+  const specs = formatSpecsLines(product?.specs);
   const pros = [
     specs[0] || 'Substantial, heavyweight textile hand-feel',
     specs[1] || 'Clean architectural drape and monochrome finish',
@@ -166,6 +171,7 @@ export async function getOrGenerateReviewSummary(
   // 4. Summarize with Gemini Flash if configured
   if (isAiConfigured) {
     try {
+      await checkAndLogRateLimit('guest', 'review_summary', 10, client);
       const reviewsText = reviews
         .map((r, i) => `Review ${i + 1} (${r.rating}/5 by ${r.author_name || 'Client'}): "${r.comment}"`)
         .join('\n');
@@ -183,6 +189,8 @@ Return a JSON object with:
       const aiResult = await callGeminiFlash({
         prompt,
         responseMimeType: 'application/json',
+        feature: 'review_summary',
+        client,
       });
 
       if (aiResult && Array.isArray(aiResult.pros)) {

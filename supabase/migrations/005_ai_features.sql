@@ -13,11 +13,11 @@ alter table public.products
   add column if not exists ai_tags text[] default '{}',
   add column if not exists visual_attributes jsonb default null;
 
--- 3. Create an index for fast semantic vector search
-create index if not exists products_embedding_idx
+-- 3. Create an HNSW index for fast, high-recall semantic vector search (works at any catalog size)
+drop index if exists public.products_embedding_idx;
+create index if not exists products_embedding_hnsw_idx
   on public.products
-  using ivfflat (embedding vector_cosine_ops)
-  with (lists = 100);
+  using hnsw (embedding vector_cosine_ops);
 
 -- 4. Create an AI Rate-Limiting & Usage Tracking table
 create table if not exists public.ai_api_logs (
@@ -33,14 +33,23 @@ create index if not exists ai_api_logs_user_created_idx
 alter table public.ai_api_logs enable row level security;
 
 drop policy if exists "Anyone can read own ai logs" on public.ai_api_logs;
-create policy "Anyone can read own ai logs"
+drop policy if exists "Users read own ai logs or admin reads all" on public.ai_api_logs;
+create policy "Users read own ai logs or admin reads all"
   on public.ai_api_logs for select
-  using (true);
+  using (
+    public.is_admin()
+    or (auth.jwt()->>'sub' is not null and clerk_user_id = auth.jwt()->>'sub')
+    or (auth.jwt()->>'sub' is null and clerk_user_id = 'guest')
+  );
 
 drop policy if exists "Anyone can insert ai logs" on public.ai_api_logs;
-create policy "Anyone can insert ai logs"
+drop policy if exists "Users insert own ai logs" on public.ai_api_logs;
+create policy "Users insert own ai logs"
   on public.ai_api_logs for insert
-  with check (true);
+  with check (
+    (auth.jwt()->>'sub' is not null and clerk_user_id = auth.jwt()->>'sub')
+    or (auth.jwt()->>'sub' is null and clerk_user_id = 'guest')
+  );
 
 -- 5. Create the RPC function for Semantic Product Search
 drop function if exists public.match_products(vector(768), float, int);
@@ -121,16 +130,29 @@ create policy "Authenticated users can insert reviews"
   on public.reviews for insert
   with check (auth.jwt()->>'sub' is not null or user_id is not null);
 
--- RPC to cache AI review summary onto products safely
+-- RPC to cache AI review summary onto products safely (authenticated or admin only)
 create or replace function public.cache_product_review_summary(
   p_product_id uuid,
   p_summary jsonb
 ) returns void
-language sql security definer set search_path = public
+language plpgsql security definer set search_path = public
 as $$
+begin
+  if auth.jwt()->>'sub' is null and not public.is_admin() then
+    raise exception 'Authentication required to cache review summaries';
+  end if;
+
+  if p_summary is null
+     or jsonb_typeof(p_summary) <> 'object'
+     or not (p_summary ? 'headline')
+     or jsonb_typeof(p_summary->'pros') <> 'array' then
+    raise exception 'Invalid review summary payload';
+  end if;
+
   update public.products
   set ai_review_summary = p_summary
   where id = p_product_id;
+end;
 $$;
 
 -- Seed initial verified buyer reviews so AI Review Summarizer has rich data immediately

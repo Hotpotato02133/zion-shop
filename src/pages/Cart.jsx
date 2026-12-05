@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { useAuth } from '@clerk/clerk-react'
+import { useAuth, useUser } from '@clerk/clerk-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { 
   Minus, 
@@ -16,17 +16,25 @@ import {
   CreditCard, 
   Lock, 
   Gift,
-  UserPlus
+  UserPlus,
+  Sparkles,
+  Loader2
 } from 'lucide-react'
 import { useApp } from '../context/AppContext'
+import { useCurrency } from '../context/CurrencyContext'
+import { useSupabase } from '../context/SupabaseContext'
 import CheckoutSteps from '../components/CheckoutSteps'
 import { SmartCrossSellSection } from '../components/ai/SmartCrossSellSection'
+import { GIFT_NOTE_TONES, generateGiftInscription } from '../services/giftNoteService'
 import { FREE_SHIPPING_OVER, PROMOS, computeTotals, saveCheckoutExtras, toPrice } from '../lib/pricing'
 import { loginUrlFor, rememberRedirect } from '../lib/redirect'
 
 const Cart = () => {
   const { cart, updateCartQuantity, removeFromCart } = useApp()
+  const { formatPrice } = useCurrency()
+  const { supabase } = useSupabase()
   const { isLoaded, isSignedIn } = useAuth()
+  const { user } = useUser()
   const navigate = useNavigate()
 
   // Promo code state
@@ -34,9 +42,29 @@ const Cart = () => {
   const [appliedPromo, setAppliedPromo] = useState(null)
   const [promoError, setPromoError] = useState('')
 
-  // Gift option
+  // Gift option & AI Inscription Writer
   const [isGiftWrapped, setIsGiftWrapped] = useState(false)
   const [giftNote, setGiftNote] = useState('')
+  const [giftTone, setGiftTone] = useState('minimalist')
+  const [giftOccasion, setGiftOccasion] = useState('')
+  const [composingGift, setComposingGift] = useState(false)
+
+  const handleComposeGiftNote = async () => {
+    if (composingGift) return
+    setComposingGift(true)
+    try {
+      const inscription = await generateGiftInscription({
+        cartItems: cart,
+        tone: giftTone,
+        occasion: giftOccasion,
+        userId: user?.id || 'guest',
+        client: supabase
+      })
+      if (inscription) setGiftNote(inscription)
+    } finally {
+      setComposingGift(false)
+    }
+  }
 
   // Animation variants
   const fadeInUp = {
@@ -176,7 +204,7 @@ const Cart = () => {
             <AnimatePresence>
               {cart.map((item) => {
                 const itemPrice = toPrice(item.price)
-                const itemLineTotal = (itemPrice * item.quantity).toFixed(2)
+                const itemLineTotal = itemPrice * item.quantity
 
                 return (
                   <motion.div
@@ -225,7 +253,7 @@ const Cart = () => {
 
                         {/* Price Breakdown */}
                         <div className="flex items-baseline gap-2">
-                          <span className="text-sm font-medium tabular-nums text-neutral-900">${itemPrice.toFixed(2)}</span>
+                          <span className="text-sm font-medium tabular-nums text-neutral-900">{formatPrice(itemPrice)}</span>
                           <span className="text-xs text-neutral-400 font-light">each</span>
                         </div>
 
@@ -252,7 +280,7 @@ const Cart = () => {
                           </div>
 
                           <div className="font-heading text-base font-medium tabular-nums text-neutral-950">
-                            ${itemLineTotal}
+                            {formatPrice(itemLineTotal)}
                           </div>
                         </div>
 
@@ -288,13 +316,67 @@ const Cart = () => {
                 <motion.div
                   initial={{ opacity: 0, height: 0 }}
                   animate={{ opacity: 1, height: 'auto' }}
-                  className="pt-2"
+                  className="pt-2 space-y-3"
                 >
+                  {/* AI Editorial Gift Inscription Writer */}
+                  <div className="p-3.5 rounded-2xl bg-white border border-neutral-200/80 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-neutral-500 inline-flex items-center gap-1.5">
+                        <Sparkles size={12} className="text-neutral-950" />
+                        AI Editorial Inscription Writer
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {GIFT_NOTE_TONES.map((t) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => setGiftTone(t.id)}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                              giftTone === t.id
+                                ? 'bg-neutral-950 text-white'
+                                : 'bg-neutral-100 text-neutral-600 hover:text-black'
+                            }`}
+                          >
+                            {t.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={giftOccasion}
+                        onChange={(e) => setGiftOccasion(e.target.value)}
+                        placeholder="Occasion or recipient (e.g., Birthday, Anniversary)..."
+                        className="flex-1 px-3 py-2 rounded-xl bg-neutral-50 border border-neutral-200 text-xs text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-black"
+                      />
+                      <button
+                        type="button"
+                        disabled={composingGift}
+                        onClick={handleComposeGiftNote}
+                        className="px-4 py-2 rounded-xl bg-neutral-950 text-white hover:bg-black disabled:opacity-50 text-[11px] font-semibold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors shrink-0 cursor-pointer"
+                      >
+                        {composingGift ? (
+                          <>
+                            <Loader2 size={13} className="animate-spin" />
+                            <span>Composing…</span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles size={13} />
+                            <span>Compose with AI</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
                   <textarea
                     placeholder="Enter your personalized gift inscription (optional)..."
                     value={giftNote}
                     onChange={(e) => setGiftNote(e.target.value)}
-                    rows={2}
+                    rows={3}
                     className="w-full p-3.5 rounded-2xl bg-white border border-neutral-200 text-xs focus:outline-none focus:ring-2 focus:ring-black"
                   />
                 </motion.div>
@@ -308,7 +390,7 @@ const Cart = () => {
                 <span>
                   {subtotal > FREE_SHIPPING_OVER
                     ? 'You have unlocked free shipping.'
-                    : `Add $${(FREE_SHIPPING_OVER - subtotal + 0.01).toFixed(2)} more to unlock free shipping.`}
+                    : `Add ${formatPrice(FREE_SHIPPING_OVER - subtotal + 0.01)} more to unlock free shipping.`}
                 </span>
               </div>
               <div className="h-1.5 rounded-full bg-neutral-200 overflow-hidden" role="progressbar" aria-valuenow={Math.min(100, Math.round((subtotal / FREE_SHIPPING_OVER) * 100))} aria-valuemin={0} aria-valuemax={100} aria-label="Progress to free shipping">
@@ -331,7 +413,7 @@ const Cart = () => {
               <div className="space-y-3.5 text-sm">
                 <div className="flex justify-between">
                   <span className="text-neutral-500">Subtotal</span>
-                  <span className="font-medium tabular-nums text-neutral-900">${subtotal.toFixed(2)}</span>
+                  <span className="font-medium tabular-nums text-neutral-900">{formatPrice(subtotal)}</span>
                 </div>
 
                 {appliedPromo && (
@@ -340,19 +422,19 @@ const Cart = () => {
                       <Tag size={14} />
                       <span>{appliedPromo.label}</span>
                     </span>
-                    <span className="tabular-nums">-${discountAmount.toFixed(2)}</span>
+                    <span className="tabular-nums">-{formatPrice(discountAmount)}</span>
                   </div>
                 )}
 
                 <div className="flex justify-between">
                   <span className="text-neutral-500">Tax (8%)</span>
-                  <span className="font-medium tabular-nums text-neutral-900">${tax.toFixed(2)}</span>
+                  <span className="font-medium tabular-nums text-neutral-900">{formatPrice(tax)}</span>
                 </div>
 
                 <div className="flex justify-between">
                   <span className="text-neutral-500">Shipping</span>
                   <span className="font-semibold text-emerald-700 tabular-nums">
-                    {shipping === 0 ? 'Free' : `$${shipping.toFixed(2)}`}
+                    {shipping === 0 ? 'Free' : formatPrice(shipping)}
                   </span>
                 </div>
 
@@ -362,7 +444,7 @@ const Cart = () => {
                     <span className="text-xs text-neutral-400">Final total is confirmed when you place the order</span>
                   </div>
                   <span className="font-heading text-2xl font-semibold tabular-nums text-neutral-950">
-                    ${total.toFixed(2)}
+                    {formatPrice(total)}
                   </span>
                 </div>
               </div>

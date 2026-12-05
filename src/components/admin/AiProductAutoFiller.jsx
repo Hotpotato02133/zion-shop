@@ -1,9 +1,13 @@
 import { useState } from 'react';
+import { useUser } from '@clerk/clerk-react';
 import { Sparkles, Loader2 } from 'lucide-react';
+import { useSupabase } from '../../context/SupabaseContext';
 import {
   isAiConfigured,
   fileToGenerativePart,
+  fetchRemoteImageAsPart,
   callGeminiFlash,
+  checkAndLogRateLimit,
 } from '../../services/aiService';
 
 export function AiProductAutoFiller({
@@ -12,6 +16,8 @@ export function AiProductAutoFiller({
   currentName = '',
   onAutoFillForm,
 }) {
+  const { user } = useUser();
+  const { supabase } = useSupabase();
   const [generating, setGenerating] = useState(false);
 
   const handleAutoGenerate = async () => {
@@ -23,17 +29,22 @@ export function AiProductAutoFiller({
 
       if (isAiConfigured) {
         try {
-          const imageParts = imageFile
-            ? [await fileToGenerativePart(imageFile)]
-            : [];
+          await checkAndLogRateLimit(user?.id || 'admin', 'admin_autofill', 12, supabase);
+
+          let resolvedImagePart = null;
+          if (imageFile) {
+            resolvedImagePart = await fileToGenerativePart(imageFile);
+          } else if (imageUrl?.trim()) {
+            resolvedImagePart = await fetchRemoteImageAsPart(imageUrl.trim(), supabase);
+          }
+
+          const imageParts = resolvedImagePart ? [resolvedImagePart] : [];
 
           const prompt = `You are an expert e-commerce merchandiser for ZION Atelier Privé, a minimalist black-and-white luxury fashion store.
 ${
-  imageFile
-    ? 'Inspect this uploaded product image.'
-    : `Generate a product listing for image URL "${imageUrl || ''}" ${
-        currentName ? `named "${currentName}"` : ''
-      }.`
+  resolvedImagePart
+    ? 'Inspect this product photograph carefully and derive accurate attributes directly from the image.'
+    : `Generate a refined product listing based on the title "${currentName || 'Atelier Garment'}".`
 }
 Generate a complete, ready-to-publish product listing.
 Return a JSON object with:
@@ -44,12 +55,15 @@ Return a JSON object with:
 - "compareAtPriceUsd": Optional numeric compare-at price in USD (or null)
 - "tag": Short badge such as "New In", "Bestseller", "Atelier Exclusive", or "Limited Edition"
 - "specs": Object with keys "Material", "Fit", "Sizes", and "Care"
-- "aiTags": Array of 5 lowercase search keywords`;
+- "aiTags": Array of 5 lowercase search keywords
+- "visualAttributes": Object with keys "primaryColor", "material", "silhouette", "formality" ("casual" | "smart-casual" | "formal"), and "season"`;
 
           listingData = await callGeminiFlash({
             prompt,
             imageParts,
             responseMimeType: 'application/json',
+            feature: 'admin_autofill',
+            client: supabase,
           });
         } catch (aiErr) {
           console.warn('Gemini Auto-Fill fallback:', aiErr?.message);
@@ -105,6 +119,10 @@ Return a JSON object with:
         tag: listingData.tag || 'New In',
         specsText,
         ai_tags: Array.isArray(listingData.aiTags) ? listingData.aiTags : [],
+        visual_attributes:
+          listingData.visualAttributes && typeof listingData.visualAttributes === 'object'
+            ? listingData.visualAttributes
+            : null,
       });
     } catch (err) {
       console.error('Auto-fill error:', err);

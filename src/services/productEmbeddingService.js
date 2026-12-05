@@ -14,18 +14,30 @@ export async function embedProductInSupabase(product, client = defaultSupabase) 
         .join(', ')
     : ''
 
+  const tagsText = Array.isArray(product.ai_tags) && product.ai_tags.length > 0
+    ? product.ai_tags.join(', ')
+    : ''
+
+  const visualText = product.visual_attributes && typeof product.visual_attributes === 'object'
+    ? Object.entries(product.visual_attributes)
+        .map(([k, v]) => `${k}: ${v}`)
+        .join(', ')
+    : ''
+
   const textToEmbed = [
     product.name,
     `Category: ${product.category || 'Apparel'}`,
     product.tag ? `Tag: ${product.tag}` : '',
     `Description: ${product.description || ''}`,
     specsText ? `Specs: ${specsText}` : '',
+    tagsText ? `Tags: ${tagsText}` : '',
+    visualText ? `Visual: ${visualText}` : '',
     `Price: $${product.price}`
   ]
     .filter(Boolean)
     .join('. ')
 
-  const embedding = await generateTextEmbedding(textToEmbed)
+  const embedding = await generateTextEmbedding(textToEmbed, { client, feature: 'product_embed' })
 
   const { error } = await client
     .from('products')

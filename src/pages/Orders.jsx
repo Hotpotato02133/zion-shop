@@ -2,13 +2,15 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Package } from 'lucide-react'
 import { useSupabase } from '../context/SupabaseContext'
+import { useCurrency } from '../context/CurrencyContext'
 import OrderActions from '../components/orders/OrderActions'
 import StatusBadge from '../components/orders/StatusBadge'
-import { ORDER_TABS, STATUS_META, formatDate, getOrderStatusHint, money } from '../lib/orders'
+import { ORDER_TABS, STATUS_META, formatDate, getOrderStatusHint } from '../lib/orders'
 import { subscribeOrderSync } from '../lib/orderSync'
 
 const Orders = () => {
   const { supabase, isConfigured } = useSupabase()
+  const { formatPrice } = useCurrency()
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -141,7 +143,7 @@ const Orders = () => {
                       <p className="text-sm font-medium truncate">{item.name}</p>
                       <p className="text-xs text-neutral-400">Qty {item.quantity}</p>
                     </div>
-                    <span className="text-sm font-medium tabular-nums">{money(item.price * item.quantity)}</span>
+                    <span className="text-sm font-medium tabular-nums">{formatPrice(item.price * item.quantity)}</span>
                   </li>
                 ))}
               </ul>
@@ -149,7 +151,7 @@ const Orders = () => {
               <footer className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-neutral-100">
                 <div>
                   <p className="text-xs text-neutral-400">{getOrderStatusHint(order)}</p>
-                  <p className="text-sm">Total <span className="font-heading text-base font-medium tabular-nums text-neutral-950 ml-1">{money(order.total)}</span></p>
+                  <p className="text-sm">Total <span className="font-heading text-base font-medium tabular-nums text-neutral-950 ml-1">{formatPrice(order.total)}</span></p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <OrderActions order={order} onUpdated={replaceOrder} />

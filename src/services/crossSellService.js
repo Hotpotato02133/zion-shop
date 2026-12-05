@@ -3,6 +3,7 @@ import {
   isAiConfigured,
   callGeminiFlash,
   generateTextEmbedding,
+  checkAndLogRateLimit,
   getLiveOrFallbackCatalog,
   rankCatalogLocally,
   normalizeCatalogProduct,
@@ -18,10 +19,29 @@ const COMPLEMENTARY_CATEGORY_MAP = {
 
 export async function getSmartCrossSellProducts(
   cartItems = [],
-  client = defaultSupabase
+  client = defaultSupabase,
+  userId = 'guest'
 ) {
   if (!Array.isArray(cartItems) || cartItems.length === 0) {
     return { products: [], stylistNote: '' };
+  }
+
+  const cartSignature = cartItems
+    .map((item) => String(item.productId ?? item.id))
+    .sort()
+    .join(',');
+  const cacheKey = `zion_cross_sell_${cartSignature}`;
+
+  try {
+    const cachedRaw = sessionStorage.getItem(cacheKey);
+    if (cachedRaw) {
+      const cached = JSON.parse(cachedRaw);
+      if (Array.isArray(cached?.products) && cached.products.length > 0) {
+        return cached;
+      }
+    }
+  } catch {
+    // Ignore cache read errors
   }
 
   const cartIds = new Set(
@@ -45,6 +65,7 @@ export async function getSmartCrossSellProducts(
 
   if (isAiConfigured) {
     try {
+      await checkAndLogRateLimit(userId || 'guest', 'cross_sell', 10, client);
       const cartSummary = cartItems
         .map((item) => `${item.name} (${item.category || 'Apparel'})`)
         .join(', ');
@@ -58,6 +79,8 @@ Return a JSON object with:
       const aiRes = await callGeminiFlash({
         prompt,
         responseMimeType: 'application/json',
+        feature: 'cross_sell',
+        client,
       });
 
       if (aiRes?.searchDescription) {
@@ -137,9 +160,17 @@ Return a JSON object with:
     stylistNote = `Curated ${suggestedCategories.toLowerCase()} pieces to balance and complete the silhouette of ${firstCartName}.`;
   }
 
-  return {
+  const result = {
     products: finalThree,
     stylistNote,
   };
+
+  try {
+    sessionStorage.setItem(cacheKey, JSON.stringify(result));
+  } catch {
+    // Ignore storage quota errors
+  }
+
+  return result;
 }
 

@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useUser } from '@clerk/clerk-react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
@@ -14,9 +14,16 @@ import {
   ImagePlus,
   RefreshCw,
   Star,
+  Package,
+  Truck,
+  Scissors,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useCurrency } from '../../context/CurrencyContext';
 import { useSupabase } from '../../context/SupabaseContext';
+import { getCustomerPreferences } from '../../lib/settings';
+import { STATUS_META, isCodOrder, isCodOrderApproved, money } from '../../lib/orders';
+import BrandLogo from '../BrandLogo';
 import {
   isAiConfigured,
   generateTextEmbedding,
@@ -102,7 +109,65 @@ function buildLocalStylistReply(userQuery, matchedProducts) {
   )} — add individual pieces or the complete look directly to your bag below.`;
 }
 
-function buildSmartFollowUps(products = []) {
+const ORDER_INTENT_REGEX =
+  /\b(order|orders|track|tracking|shipping|shipment|delivery|deliver|courier|cod|status|return|refund|package|parcel|zion-[a-z0-9-]+)\b/i;
+
+const REFINEMENT_INTENT_REGEX =
+  /^(add|pair|swap|make|show|cheaper|more|less|under|below|what about|how about|instead|and|also|with)\b/i;
+
+function getChatHistoryKey(userId) {
+  return `zion_stylist_history_${userId || 'guest'}`;
+}
+
+function loadSavedHistory(userId) {
+  try {
+    const raw = localStorage.getItem(getChatHistoryKey(userId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(-16) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveHistory(userId, msgs) {
+  try {
+    const compact = msgs.slice(-16).map((m) => ({
+      ...m,
+      imagePreview: null,
+    }));
+    localStorage.setItem(getChatHistoryKey(userId), JSON.stringify(compact));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function buildLocalOrderReply(orders, userQuery) {
+  if (!orders || orders.length === 0) {
+    return "I checked your account and couldn't find any orders placed yet. Once you complete a checkout, I can track shipping, COD approval, and delivery status right here.";
+  }
+  const latest = orders[0];
+  const statusLabel = STATUS_META[latest.status]?.label || latest.status;
+  const codNote =
+    isCodOrder(latest) && latest.status === 'to_ship'
+      ? isCodOrderApproved(latest)
+        ? ' Your Cash on Delivery order is approved and being prepared for courier dispatch.'
+        : ' Your Cash on Delivery order is currently awaiting store approval.'
+      : '';
+  const trackingNote = latest.tracking_number
+    ? ` Shipped via ${latest.courier || 'Express Courier'} (Tracking: ${latest.tracking_number}).`
+    : '';
+  return `Your latest order ${latest.order_number} (${money(latest.total)}) is currently "${statusLabel}".${codNote}${trackingNote}${
+    orders.length > 1 && /all|orders/i.test(userQuery)
+      ? ` I've also pulled up your ${orders.length} most recent orders below.`
+      : ''
+  }`;
+}
+
+function buildSmartFollowUps(products = [], hasOrders = false) {
+  if (hasOrders && products.length === 0) {
+    return ['Style a look for my next order', 'Show bestsellers under $100', 'Recommend outerwear'];
+  }
   const categories = new Set(products.map((p) => String(p.category || '').toLowerCase()));
   const suggestions = [];
 
@@ -121,7 +186,7 @@ function buildSmartFollowUps(products = []) {
 }
 
 export function ZionShoppingAssistant() {
-  const { user } = useUser();
+  const { user, isSignedIn } = useUser();
   const {
     cart,
     cartCount,
@@ -130,17 +195,33 @@ export function ZionShoppingAssistant() {
     addToWishlist,
     removeFromWishlist,
   } = useApp();
-  const { supabase } = useSupabase();
+  const { supabase, isConfigured } = useSupabase();
+  const { formatPrice } = useCurrency();
   const navigate = useNavigate();
+  const location = useLocation();
   const prefersReducedMotion = useReducedMotion();
 
   const [isOpen, setIsOpen] = useState(false);
-  const [messages, setMessages] = useState([]);
+  const [messages, setMessages] = useState(() => loadSavedHistory(user?.id));
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [loadingStage, setLoadingStage] = useState('Curating from the ZION archive...');
   const [addedIds, setAddedIds] = useState({});
   const [attachedImage, setAttachedImage] = useState(null); // { file, previewUrl, name }
+
+  const [customerPrefs, setCustomerPrefs] = useState(() => getCustomerPreferences(user?.id));
+
+  useEffect(() => {
+    setCustomerPrefs(getCustomerPreferences(user?.id));
+  }, [user?.id, isOpen]);
+
+  useEffect(() => {
+    setMessages(loadSavedHistory(user?.id));
+  }, [user?.id]);
+
+  useEffect(() => {
+    saveHistory(user?.id, messages);
+  }, [user?.id, messages]);
 
   const scrollRef = useRef(null);
   const textareaRef = useRef(null);
@@ -300,6 +381,7 @@ export function ZionShoppingAssistant() {
     setInput('');
     if (!retryImage) setAttachedImage(null);
 
+    const priorMessages = messages.slice(-6);
     const timestamp = formatTime();
     setMessages((prev) => [
       ...prev,
@@ -312,14 +394,131 @@ export function ZionShoppingAssistant() {
       },
     ]);
     setLoading(true);
+    const isOrderQuery = !imageToSend && ORDER_INTENT_REGEX.test(userMessage);
     setLoadingStage(
       imageToSend
         ? 'Analyzing silhouette & textures...'
+        : isOrderQuery
+        ? 'Checking your live atelier orders...'
         : 'Scanning the ZION archive...'
     );
 
     try {
       await checkAndLogRateLimit(user?.id, 'shopping_assistant', 25, supabase);
+
+      // Build customer context (sizing profile, cart, wishlist, route)
+      const shopperContext = {
+        sizingProfile: {
+          topSize: customerPrefs.top_size,
+          bottomSize: customerPrefs.bottom_size,
+          footwearSize: customerPrefs.footwear_size,
+          silhouette: customerPrefs.silhouette,
+          palette: customerPrefs.palette_preference,
+        },
+        currentBag: cart.map((i) => ({
+          name: i.name,
+          category: i.category,
+          price: i.price,
+          quantity: i.quantity || 1,
+        })),
+        savedWishlist: wishlist.slice(0, 6).map((i) => ({
+          name: i.name,
+          category: i.category,
+          price: i.price,
+        })),
+        currentPage: location.pathname,
+      };
+
+      // Live Order-Status Lookup path
+      if (isOrderQuery) {
+        if (!isSignedIn || !user?.id) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `a-${Date.now()}`,
+              role: 'assistant',
+              text: 'Please sign in to your ZION Atelier account so I can securely look up your live order status, COD approval, and courier tracking details.',
+              recommendedProducts: [],
+              requireSignInForOrders: true,
+              followUps: ['Minimalist weekend outfit under $150', 'Show bestsellers'],
+              timestamp: formatTime(),
+            },
+          ]);
+          return;
+        }
+
+        let userOrders = [];
+        if (isConfigured && supabase) {
+          const { data: orderRows } = await supabase
+            .from('orders')
+            .select(
+              'id, order_number, status, payment_status, payment_method, total, courier, tracking_number, return_status, created_at, order_items(name, quantity, price), order_events(status, note, created_at)'
+            )
+            .order('created_at', { ascending: false })
+            .limit(5);
+          if (Array.isArray(orderRows)) {
+            userOrders = orderRows;
+          }
+        }
+
+        let orderReply = '';
+        if (isAiConfigured && userOrders.length > 0) {
+          try {
+            const orderSummaryJson = JSON.stringify(
+              userOrders.map((o) => ({
+                order_number: o.order_number,
+                status: STATUS_META[o.status]?.label || o.status,
+                payment_method: o.payment_method,
+                payment_status: o.payment_status,
+                cod_approved: isCodOrder(o) ? isCodOrderApproved(o) : null,
+                total_usd: o.total,
+                courier: o.courier,
+                tracking_number: o.tracking_number,
+                return_status: o.return_status,
+                items: (o.order_items || []).map((i) => `${i.name} x${i.quantity}`),
+                placed_at: o.created_at,
+              }))
+            );
+
+            const aiOrderRes = await callGeminiFlash({
+              systemInstruction:
+                'You are ZION Atelier Privé Concierge. Answer the customer order inquiry concisely (2-3 sentences), accurately using ONLY the verified order JSON provided. Never invent tracking numbers or dates.',
+              prompt: `Customer Question: "${userMessage}"\nVerified Customer Orders: ${orderSummaryJson}\nReturn JSON: { "replyText": "concise warm answer" }`,
+              responseMimeType: 'application/json',
+              feature: 'shopping_assistant_orders',
+              client: supabase,
+            });
+            if (aiOrderRes?.replyText) orderReply = aiOrderRes.replyText;
+          } catch (orderAiErr) {
+            console.warn('Gemini order status fallback:', orderAiErr?.message);
+          }
+        }
+
+        if (!orderReply) {
+          orderReply = buildLocalOrderReply(userOrders, userMessage);
+        }
+
+        const orderCodeMatch = userMessage.match(/zion-[a-z0-9-]+/i);
+        const displayOrders = orderCodeMatch
+          ? userOrders.filter((o) =>
+              String(o.order_number || '').toLowerCase().includes(orderCodeMatch[0].toLowerCase())
+            )
+          : userOrders.slice(0, 3);
+
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            text: orderReply,
+            recommendedProducts: [],
+            orderCards: displayOrders.length > 0 ? displayOrders : userOrders.slice(0, 2),
+            followUps: buildSmartFollowUps([], true),
+            timestamp: formatTime(),
+          },
+        ]);
+        return;
+      }
 
       // Optional Step 0: Analyze attached inspiration photo if provided
       let effectiveQuery = userMessage;
@@ -336,6 +535,8 @@ Return JSON with:
               prompt: visionPrompt,
               imageParts: [imagePart],
               responseMimeType: 'application/json',
+              feature: 'shopping_assistant_vision',
+              client: supabase,
             });
             if (visionRes?.searchQuery) {
               effectiveQuery = `${userMessage}. Visual reference: ${visionRes.searchQuery}`;
@@ -354,6 +555,37 @@ Return JSON with:
         }
       }
 
+      // Enrich retrieval query with conversation context when user sends a follow-up refinement
+      let retrievalQuery = effectiveQuery;
+      const lastUserMsg = [...priorMessages].reverse().find((m) => m.role === 'user');
+      const lastAssistantMsg = [...priorMessages].reverse().find((m) => m.role === 'assistant');
+      if (
+        !imageToSend &&
+        priorMessages.length > 0 &&
+        (userMessage.split(/\s+/).length <= 7 || REFINEMENT_INTENT_REGEX.test(userMessage))
+      ) {
+        const prevContext = [
+          lastUserMsg?.text || '',
+          lastAssistantMsg?.recommendedProducts?.map((p) => p.name).join(', ') || '',
+        ]
+          .filter(Boolean)
+          .join(' | ');
+        if (prevContext) {
+          retrievalQuery = `${effectiveQuery} (following up on: ${prevContext})`;
+        }
+      }
+
+      // If user asks to style their bag or wishlist, include those items in retrieval
+      if (/\b(bag|cart|wishlist|saved)\b/i.test(userMessage)) {
+        const refItems = [
+          ...cart.map((i) => `${i.name} (${i.category || ''})`),
+          ...wishlist.slice(0, 4).map((i) => `${i.name} (${i.category || ''})`),
+        ].join(', ');
+        if (refItems) {
+          retrievalQuery = `${retrievalQuery}. Complementary to: ${refItems}`;
+        }
+      }
+
       setLoadingStage('Matching in-stock silhouettes...');
 
       // Step 1: Retrieve candidate products (pgvector RPC first, then live/fallback catalog)
@@ -361,11 +593,14 @@ Return JSON with:
 
       if (isAiConfigured && supabase) {
         try {
-          const queryVector = await generateTextEmbedding(effectiveQuery);
+          const queryVector = await generateTextEmbedding(retrievalQuery, {
+            client: supabase,
+            feature: 'shopping_assistant_embed',
+          });
           const { data: matched, error: rpcErr } = await supabase.rpc('match_products', {
             query_embedding: queryVector,
-            match_threshold: 0.3,
-            match_count: 8,
+            match_threshold: 0.28,
+            match_count: 10,
           });
           if (!rpcErr && Array.isArray(matched) && matched.length > 0) {
             candidates = matched.map(normalizeCatalogProduct).filter((p) => p.stock > 0);
@@ -377,15 +612,15 @@ Return JSON with:
 
       if (candidates.length === 0) {
         const fullCatalog = await getLiveOrFallbackCatalog(supabase);
-        const ranked = rankCatalogLocally(fullCatalog, effectiveQuery, 8);
-        candidates = (ranked.length > 0 ? ranked : fullCatalog.slice(0, 6)).filter(
+        const ranked = rankCatalogLocally(fullCatalog, retrievalQuery, 10);
+        candidates = (ranked.length > 0 ? ranked : fullCatalog.slice(0, 8)).filter(
           (p) => p.stock > 0
         );
       }
 
       setLoadingStage('Composing your editorial edit...');
 
-      // Step 2: Reason over candidate products with Gemini Flash (or local stylist fallback)
+      // Step 2: Multi-turn Gemini Flash reasoning with full conversation history & shopper context
       let replyText = '';
       let finalProducts = candidates.slice(0, 3);
 
@@ -402,26 +637,53 @@ Return JSON with:
             }))
           );
 
-          const systemPrompt = `You are "Zion Stylist", a refined minimalist luxury fashion advisor for ZION Atelier Privé.
-Here are the available in-stock pieces matching the customer's request:
+          const historyContents = priorMessages.map((m) => {
+            if (m.role === 'user') {
+              return { role: 'user', parts: [{ text: m.text }] };
+            }
+            const recSummary =
+              m.recommendedProducts?.length > 0
+                ? ` [Previously recommended: ${m.recommendedProducts
+                    .map((p) => `${p.name} ($${p.price}, id:${p.id})`)
+                    .join(', ')}]`
+                : '';
+            return { role: 'model', parts: [{ text: `${m.text}${recSummary}` }] };
+          });
+
+          const currentTurnParts = [
+            {
+              text: `Shopper Profile & Live Session Context:
+${JSON.stringify(shopperContext)}
+
+Available In-Stock Candidate Catalog for This Turn:
 ${catalogContext}
 
-Customer request: "${effectiveQuery}"
+Latest Customer Message: "${effectiveQuery}"
 
 Instructions:
-1. Recommend 1 to 4 specific products ONLY from the list above.
-2. Respect any budget, occasion, or styling constraints mentioned by the customer (all prices are in USD $).
-3. Keep your response concise (2 to 3 sentences), warm, and editorial.
-4. Return JSON with:
-   - "replyText": your stylist recommendation
-   - "selectedProductIds": array of exact product IDs you recommend`;
+1. Remember our prior conversation turns above (e.g., if the user says "more formal", "cheaper", or "add footwear", evolve the previous look).
+2. Tailor fit/sizing notes using their saved sizingProfile (${customerPrefs.top_size} tops, ${customerPrefs.bottom_size} bottoms, ${customerPrefs.footwear_size} footwear, ${customerPrefs.silhouette} silhouette) when relevant.
+3. Recommend 1 to 4 specific products ONLY from the Available In-Stock Candidate Catalog above (or 0 if pure styling/sizing advice).
+4. Respect all budget, occasion, or styling constraints (prices are in USD $).
+5. Keep your response concise (2 to 3 sentences), warm, and editorial.
+6. Return STRICT JSON:
+{
+  "replyText": "your stylist recommendation",
+  "selectedProductIds": ["exact-id-1", "exact-id-2"]
+}`,
+            },
+          ];
+          if (imagePart) {
+            currentTurnParts.push(imagePart);
+          }
 
           const aiResponse = await callGeminiFlash({
-            prompt: systemPrompt,
-            imageParts: imagePart ? [imagePart] : null,
+            contents: [...historyContents, { role: 'user', parts: currentTurnParts }],
             systemInstruction:
-              'You are an editorial luxury fashion stylist. Never invent products outside the provided JSON catalog.',
+              'You are "Zion Stylist", a refined minimalist luxury fashion advisor for ZION Atelier Privé. Maintain multi-turn context, use the shopper sizing/bag context naturally, and NEVER invent products outside the provided JSON catalog.',
             responseMimeType: 'application/json',
+            feature: 'shopping_assistant',
+            client: supabase,
           });
 
           const selectedIds = Array.isArray(aiResponse?.selectedProductIds)
@@ -430,6 +692,8 @@ Instructions:
           const picked = candidates.filter((p) => selectedIds.includes(String(p.id)));
           if (picked.length > 0) {
             finalProducts = picked.slice(0, 4);
+          } else if (Array.isArray(aiResponse?.selectedProductIds) && selectedIds.length === 0) {
+            finalProducts = [];
           }
           if (aiResponse?.replyText) {
             replyText = aiResponse.replyText;
@@ -476,6 +740,11 @@ Instructions:
 
   const handleResetChat = () => {
     setMessages([]);
+    try {
+      localStorage.removeItem(getChatHistoryKey(user?.id));
+    } catch {
+      // ignore
+    }
     setInput('');
     setAttachedImage(null);
     textareaRef.current?.focus();
@@ -647,15 +916,27 @@ Instructions:
                   <div className="space-y-6">
                       {/* Editorial Greeting */}
                       <div className="pt-1">
-                        <p className="text-xs font-medium text-neutral-500 mb-1.5">
-                          ZION Atelier Privé
-                        </p>
+                        <BrandLogo variant="black" className="h-7 mb-2.5" />
                         <h3 className="font-heading text-[22px] leading-snug font-semibold tracking-tight text-neutral-950">
                           What are we styling today?
                         </h3>
                         <p className="text-sm text-neutral-600 leading-relaxed mt-2">
-                          Share an occasion, silhouette, weather, or budget — or attach a reference photo for a tailored monochrome edit.
+                          Share an occasion, silhouette, weather, or budget — check live order tracking, or attach a reference photo for a tailored monochrome edit.
                         </p>
+
+                        {/* Active Sizing & Bag Context Strip */}
+                        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-neutral-100 text-[11px] font-medium text-neutral-700">
+                            <Scissors className="w-3 h-3 text-neutral-500" />
+                            Fit memory: {customerPrefs.top_size} · {customerPrefs.bottom_size}W
+                          </span>
+                          {cartCount > 0 && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-neutral-100 text-[11px] font-medium text-neutral-700">
+                              <ShoppingBag className="w-3 h-3 text-neutral-500" />
+                              {cartCount} in bag
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       {/* Curated 2×2 Starter Cards Grid */}
@@ -692,6 +973,27 @@ Instructions:
                           Browse by focus
                         </p>
                         <div className="flex flex-wrap gap-2">
+                          {isSignedIn && (
+                            <button
+                              type="button"
+                              disabled={loading}
+                              onClick={() => handleSendMessage('Check the status of my latest order')}
+                              className="px-3.5 py-1.5 rounded-full bg-neutral-950 hover:bg-black text-white border border-neutral-950 text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer inline-flex items-center gap-1.5"
+                            >
+                              <Package className="w-3 h-3" />
+                              Track my order
+                            </button>
+                          )}
+                          {cartCount > 0 && (
+                            <button
+                              type="button"
+                              disabled={loading}
+                              onClick={() => handleSendMessage('Style pieces that pair with what is currently in my bag')}
+                              className="px-3.5 py-1.5 rounded-full bg-neutral-100 hover:bg-neutral-950 text-neutral-900 hover:text-white border border-neutral-200 hover:border-neutral-950 text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer"
+                            >
+                              Style my bag ({cartCount})
+                            </button>
+                          )}
                           {QUICK_FILTERS.map((filter) => (
                             <button
                               key={filter.label}
@@ -785,7 +1087,77 @@ Instructions:
                                 <span>Try again</span>
                               </button>
                             )}
+
+                            {msg.requireSignInForOrders && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIsOpen(false);
+                                  navigate('/login');
+                                }}
+                                className="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-950 text-white text-xs font-medium hover:bg-black transition-colors cursor-pointer"
+                              >
+                                <Package className="w-3.5 h-3.5" />
+                                <span>Sign in to track orders</span>
+                              </button>
+                            )}
                           </div>
+
+                          {/* Live Order Status Cards inside Chat */}
+                          {msg.orderCards?.length > 0 && (
+                            <div className="mt-3 w-full space-y-2">
+                              {msg.orderCards.map((ord) => {
+                                const statusLabel = STATUS_META[ord.status]?.label || ord.status;
+                                return (
+                                  <div
+                                    key={ord.id}
+                                    className="rounded-2xl border border-neutral-200 bg-neutral-50/80 p-3.5 space-y-2"
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-mono text-xs font-semibold text-neutral-950">
+                                        {ord.order_number}
+                                      </span>
+                                      <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-neutral-950 text-white">
+                                        {statusLabel}
+                                      </span>
+                                    </div>
+                                    <div className="text-xs text-neutral-600 flex flex-wrap items-center justify-between gap-1">
+                                      <span>
+                                        {(ord.order_items || []).reduce(
+                                          (sum, it) => sum + (it.quantity || 1),
+                                          0
+                                        )}{' '}
+                                        item(s) · {formatPrice(ord.total)}
+                                      </span>
+                                      <span className="text-neutral-500">
+                                        {isCodOrder(ord) ? 'COD' : 'PayMongo'}
+                                      </span>
+                                    </div>
+                                    {(ord.courier || ord.tracking_number) && (
+                                      <div className="flex items-center gap-1.5 text-[11px] text-neutral-700 bg-white px-2.5 py-1.5 rounded-lg border border-neutral-200/80">
+                                        <Truck className="w-3.5 h-3.5 shrink-0" />
+                                        <span className="truncate">
+                                          {ord.courier || 'Courier'}
+                                          {ord.tracking_number ? ` · ${ord.tracking_number}` : ''}
+                                        </span>
+                                      </div>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setIsOpen(false);
+                                        navigate(`/orders/${ord.id}`);
+                                      }}
+                                      className="w-full py-2 px-3 rounded-xl bg-white hover:bg-neutral-950 text-neutral-950 hover:text-white border border-neutral-200 hover:border-neutral-950 text-xs font-medium transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                                    >
+                                      <span>Open live order timeline</span>
+                                      <ArrowUpRight className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
 
                           {/* Curated Product Edit Block */}
                           {msg.recommendedProducts?.length > 0 && (
@@ -797,7 +1169,7 @@ Instructions:
                                   {msg.recommendedProducts.length === 1 ? 'piece' : 'pieces'}
                                 </span>
                                 <span className="text-xs font-semibold text-neutral-950 tabular-nums">
-                                  Edit total ${bundleTotal.toFixed(2)}
+                                  Edit total {formatPrice(bundleTotal)}
                                 </span>
                               </div>
 
@@ -864,11 +1236,11 @@ Instructions:
                                         <div className="flex items-center justify-between gap-2 mt-2">
                                           <div className="flex items-baseline gap-1.5 tabular-nums">
                                             <span className="text-[13px] font-semibold text-neutral-950">
-                                              ${priceNum.toFixed(2)}
+                                              {formatPrice(priceNum)}
                                             </span>
                                             {origPriceNum && origPriceNum > priceNum && (
                                               <span className="text-[11px] text-neutral-400 line-through">
-                                                ${origPriceNum.toFixed(0)}
+                                                {formatPrice(origPriceNum, { compact: true })}
                                               </span>
                                             )}
                                           </div>
