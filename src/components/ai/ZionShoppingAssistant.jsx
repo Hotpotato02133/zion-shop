@@ -448,12 +448,13 @@ export function ZionShoppingAssistant() {
         }
 
         let userOrders = [];
-        if (isConfigured && supabase) {
+        if (isConfigured && supabase && user?.id) {
           const { data: orderRows } = await supabase
             .from('orders')
             .select(
-              'id, order_number, status, payment_status, payment_method, total, courier, tracking_number, return_status, created_at, order_items(name, quantity, price), order_events(status, note, created_at)'
+              'id, order_number, status, payment_status, payment_method, total, courier, tracking_number, return_status, shipping_address, created_at, order_items(name, quantity, price), order_events(status, note, created_at)'
             )
+            .eq('user_id', user.id)
             .order('created_at', { ascending: false })
             .limit(5);
           if (Array.isArray(orderRows)) {

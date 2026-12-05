@@ -47,7 +47,7 @@ export const DEFAULT_SHIPPING_ADDRESS = {
 /**
  * Loads store settings from Supabase app_settings table, falling back to localStorage and defaults.
  */
-export async function getStoreSettings() {
+export async function getStoreSettings(client = supabase) {
   const local = {}
   try {
     const raw = localStorage.getItem('zion_store_settings')
@@ -61,7 +61,7 @@ export async function getStoreSettings() {
   }
 
   try {
-    const { data, error } = await supabase.from('app_settings').select('key, value')
+    const { data, error } = await client.from('app_settings').select('key, value')
     if (error || !data) {
       return { ...DEFAULT_STORE_SETTINGS, ...local }
     }
@@ -78,7 +78,7 @@ export async function getStoreSettings() {
 /**
  * Persists store settings to Supabase app_settings table and mirrors to localStorage.
  */
-export async function saveStoreSettings(settings) {
+export async function saveStoreSettings(settings, client = supabase) {
   try {
     localStorage.setItem('zion_store_settings', JSON.stringify(settings))
   } catch {
@@ -95,7 +95,7 @@ export async function saveStoreSettings(settings) {
       value: String(value)
     }))
 
-    const { error } = await supabase.from('app_settings').upsert(upserts)
+    const { error } = await client.from('app_settings').upsert(upserts)
     if (error) {
       console.warn('[Zion Settings] Database sync notice:', error.message)
       return { success: true, localOnly: true, warning: error.message }

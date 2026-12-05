@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useUser } from '@clerk/clerk-react'
 import { Package } from 'lucide-react'
 import { useSupabase } from '../context/SupabaseContext'
 import { useCurrency } from '../context/CurrencyContext'
@@ -9,6 +10,7 @@ import { ORDER_TABS, STATUS_META, formatDate, getOrderStatusHint } from '../lib/
 import { subscribeOrderSync } from '../lib/orderSync'
 
 const Orders = () => {
+  const { user } = useUser()
   const { supabase, isConfigured } = useSupabase()
   const { formatPrice } = useCurrency()
   const [orders, setOrders] = useState([])
@@ -17,18 +19,23 @@ const Orders = () => {
   const [tab, setTab] = useState('all')
 
   const load = useCallback(async () => {
-    if (!isConfigured) {
+    if (!isConfigured || !user?.id) {
       setLoading(false)
       return
     }
     const { data, error: fetchError } = await supabase
       .from('orders')
       .select('*, order_items (id, name, image_url, price, quantity), order_events (*)')
+      .eq('user_id', user.id)
       .order('created_at', { ascending: false })
-    if (fetchError) setError(fetchError.message)
-    else setOrders(data || [])
+    if (fetchError) {
+      setError(fetchError.message)
+    } else {
+      setError('')
+      setOrders(data || [])
+    }
     setLoading(false)
-  }, [supabase, isConfigured])
+  }, [supabase, isConfigured, user?.id])
 
   useEffect(() => { load() }, [load])
 

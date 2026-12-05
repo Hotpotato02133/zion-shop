@@ -91,8 +91,18 @@ const OrderPanel = ({ orderId, onClose, onChanged }) => {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
-  const load = useCallback(async () => {
+  // Reset form & order state cleanly whenever switching to a different orderId
+  useEffect(() => {
+    setOrder(null)
+    setRefundTriage(null)
+    setCourier('')
+    setTracking('')
+    setNote('')
+    setError('')
     setLoading(true)
+  }, [orderId])
+
+  const load = useCallback(async () => {
     const { data, error: fetchError } = await supabase
       .from('orders')
       .select('*, order_items (*), order_events (*)')
@@ -100,7 +110,6 @@ const OrderPanel = ({ orderId, onClose, onChanged }) => {
       .maybeSingle()
     if (fetchError) {
       setError(fetchError.message)
-      setOrder(null)
     } else if (!data) {
       setError('Order not found or has been removed from the database.')
       setOrder(null)
@@ -110,8 +119,8 @@ const OrderPanel = ({ orderId, onClose, onChanged }) => {
       setOrder(data)
       setCourier((prev) => prev || data.courier || '')
       setTracking((prev) => prev || data.tracking_number || '')
-      fetchOrderRefundRequests(orderId, supabase).then(rows => {
-        if (rows && rows.length > 0) setRefundTriage(rows[0])
+      fetchOrderRefundRequests(orderId, supabase).then((rows) => {
+        setRefundTriage(rows && rows.length > 0 ? rows[0] : null)
       })
     }
     setLoading(false)
@@ -678,18 +687,23 @@ const AdminOrders = () => {
       .from('orders')
       .select('*, order_items (*), order_events (*)')
       .order('created_at', { ascending: false })
-    if (fetchError) setError(fetchError.message)
-    setOrders(data || [])
+    if (fetchError) {
+      setError(fetchError.message)
+    } else {
+      setError('')
+      setOrders(data || [])
+    }
     setLoading(false)
   }, [supabase])
 
-  // Real-time synchronization: listen for new buyer checkout orders, cancellations, and timeline events
+  // Real-time synchronization: keep Supabase Realtime channel stable (do not tear down on lastUpdated polls)
   useEffect(() => {
     load()
     const channel = supabase
       .channel('admin-orders-realtime-listener')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => {
         load()
+        refresh()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'order_events' }, () => {
         load()
@@ -703,14 +717,19 @@ const AdminOrders = () => {
 
     const pollInterval = setInterval(() => {
       if (document.visibilityState === 'visible') load()
-    }, 4000)
+    }, 5000)
 
     return () => {
       supabase.removeChannel(channel)
       unsubscribeSync()
       clearInterval(pollInterval)
     }
-  }, [supabase, load, lastUpdated, refresh])
+  }, [supabase, load, refresh])
+
+  // Also refresh table when admin triggers global header refresh
+  useEffect(() => {
+    if (lastUpdated) load()
+  }, [lastUpdated, load])
 
   // Quick single-click approve COD from the table
   const handleQuickApprove = async (orderId, e) => {
@@ -872,7 +891,10 @@ const AdminOrders = () => {
             />
           </div>
           <button
-            onClick={refresh}
+            onClick={() => {
+              load()
+              refresh()
+            }}
             className="p-2.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 hover:bg-neutral-50 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-300 transition-colors"
             aria-label="Refresh orders"
             title="Refresh orders"
@@ -1061,16 +1083,52 @@ const AdminOrders = () => {
                     <td className="p-4">
                       {o.status === 'cancelled' ? (
                         <div className="space-y-1">
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60">
-                            <Ban size={12} />
-                            {isCancelledByCustomer(o) ? 'Cancelled by Customer' : 'Cancelled by Store'}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60">
+                              <Ban size={12} />
+                              {isCancelledByCustomer(o) ? 'Cancelled by Customer' : 'Cancelled by Store'}
+                            </span>
+                            {o.payment_status === 'refund_pending' && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
+                                Refund Pending
+                              </span>
+                            )}
+                            {o.payment_status === 'refunded' && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60">
+                                Refunded
+                              </span>
+                            )}
+                          </div>
                           {o.cancel_reason && (
                             <p className="text-[11px] text-rose-600 dark:text-rose-400 truncate max-w-[210px]">
                               Reason: {o.cancel_reason}
                             </p>
                           )}
                         </div>
+                      ) : o.status === 'return_refund' ? (
+                        <div className="space-y-1">
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${
+                              o.return_status === 'refunded'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60'
+                                : o.return_status === 'approved'
+                                ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/60'
+                                : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/60'
+                            }`}
+                          >
+                            {RETURN_LABELS[o.return_status] || 'Return Requested'}
+                            <span className="opacity-70">· {isCod ? 'COD' : 'Online'}</span>
+                          </span>
+                          {o.return_reason && (
+                            <p className="text-[11px] text-neutral-500 dark:text-neutral-400 truncate max-w-[210px]">
+                              {o.return_reason}
+                            </p>
+                          )}
+                        </div>
+                      ) : o.status === 'to_pay' ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
+                          <Clock size={12} /> Awaiting Online Payment
+                        </span>
                       ) : isCod ? (
                         o.status === 'completed' || o.payment_status === 'paid' ? (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60">
@@ -1166,6 +1224,28 @@ const AdminOrders = () => {
                             Details
                           </button>
                         </div>
+                      ) : o.status === 'return_refund' && o.return_status !== 'refunded' ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            openOrderPanel(o.id)
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold uppercase tracking-wider transition-colors shadow-xs"
+                        >
+                          {o.return_status === 'approved' ? 'Issue Refund' : 'Review Return'}
+                        </button>
+                      ) : o.status === 'to_pay' ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            openOrderPanel(o.id)
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold uppercase tracking-wider transition-colors shadow-xs"
+                        >
+                          Verify Payment
+                        </button>
                       ) : (
                         <button
                           type="button"
@@ -1175,7 +1255,7 @@ const AdminOrders = () => {
                           }}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-xs font-medium transition-colors"
                         >
-                          Details
+                          {o.payment_status === 'refund_pending' ? 'Issue Refund' : 'Details'}
                         </button>
                       )}
                     </td>

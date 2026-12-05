@@ -63,7 +63,7 @@ export default function AdminSettings() {
 
     async function loadData() {
       setLoading(true)
-      const data = await getStoreSettings()
+      const data = await getStoreSettings(supabase)
       if (!cancelled) {
         setSettings(data)
       }
@@ -112,7 +112,7 @@ export default function AdminSettings() {
     if (e) e.preventDefault()
     setSaveStatus({ state: 'saving', message: 'Saving settings…' })
 
-    const res = await saveStoreSettings(settings)
+    const res = await saveStoreSettings(settings, supabase)
     if (res.warning) {
       showSavedNotice('Saved to local configuration')
     } else {

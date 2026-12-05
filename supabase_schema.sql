@@ -86,11 +86,23 @@ alter table public.cart_items enable row level security;
 alter table public.wishlist_items enable row level security;
 alter table public.orders enable row level security;
 
--- Products Policies: Public read catalog
-drop policy if exists "Public can view active products" on public.products;
-create policy "Public can view active products"
-  on public.products for select
-  using (true);
+-- Products Policies: Public read catalog (preserves admin visibility if 002_orders_admin.sql already ran)
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'products' and column_name = 'is_active'
+  ) and exists (
+    select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname = 'is_admin'
+  ) then
+    execute 'drop policy if exists "Public can view active products" on public.products';
+    execute 'create policy "Public can view active products" on public.products for select using (is_active or public.is_admin())';
+  else
+    execute 'drop policy if exists "Public can view active products" on public.products';
+    execute 'create policy "Public can view active products" on public.products for select using (true)';
+  end if;
+end $$;
 
 -- Profiles Policies: Authenticated Clerk user owns their profile
 drop policy if exists "Users can view own profile" on public.profiles;
@@ -141,11 +153,19 @@ create policy "Users can manage own wishlist"
   using (auth.jwt()->>'sub' = user_id)
   with check (auth.jwt()->>'sub' = user_id);
 
--- Orders Policies: User can view their own orders
-drop policy if exists "Users can view own orders" on public.orders;
-create policy "Users can view own orders"
-  on public.orders for select
-  using (auth.jwt()->>'sub' = user_id);
+-- Orders Policies: User can view their own orders (preserves admin visibility if 002_orders_admin.sql already ran)
+do $$
+begin
+  execute 'drop policy if exists "Users can view own orders" on public.orders';
+  if exists (
+    select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname = 'is_admin'
+  ) then
+    execute 'create policy "Users can view own orders" on public.orders for select using (auth.jwt()->>''sub'' = user_id or public.is_admin())';
+  else
+    execute 'create policy "Users can view own orders" on public.orders for select using (auth.jwt()->>''sub'' = user_id)';
+  end if;
+end $$;
 
 -- ========================================================
 -- RESET CATALOG: remove any non-apparel products

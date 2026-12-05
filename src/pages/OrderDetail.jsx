@@ -129,24 +129,28 @@ const OrderDetail = () => {
   const codApproved = isCodOrderApproved(order)
   const cancelledByCustomer = isCancelledByCustomer(order)
 
+  const isPostDelivery = order.status === 'completed' || order.status === 'return_refund'
+
   const codSteps = [
     { key: 'placed', label: 'Order Placed', done: true },
     {
       key: 'approval',
       label: isCod ? 'Store COD Approval' : 'Payment Confirmed',
-      done: isCod ? (codApproved || order.status === 'to_receive' || order.status === 'completed') : order.payment_status === 'paid',
+      done: isCod
+        ? (codApproved || order.status === 'to_receive' || isPostDelivery)
+        : (order.payment_status === 'paid' || order.payment_status === 'refunded' || isPostDelivery),
       active: order.status === 'to_ship' && isCod && !codApproved
     },
     {
       key: 'delivery',
       label: 'On Delivery',
-      done: order.status === 'to_receive' || order.status === 'completed',
+      done: order.status === 'to_receive' || isPostDelivery,
       active: order.status === 'to_receive' || (order.status === 'to_ship' && (!isCod || codApproved))
     },
     {
       key: 'completed',
       label: 'Delivered',
-      done: order.status === 'completed',
+      done: isPostDelivery,
       active: false
     }
   ]

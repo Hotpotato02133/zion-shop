@@ -60,8 +60,27 @@ const Checkout = () => {
     country: 'Philippines'
   })
   const [paymentMethod, setPaymentMethod] = useState('paymongo')
+  const [allowCod, setAllowCod] = useState(true)
   const [placing, setPlacing] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!isConfigured) return
+    let cancelled = false
+    supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', 'allow_cod')
+      .maybeSingle()
+      .then(({ data }) => {
+        if (cancelled) return
+        if (data?.value === 'false') {
+          setAllowCod(false)
+          setPaymentMethod('paymongo')
+        }
+      })
+    return () => { cancelled = true }
+  }, [supabase, isConfigured])
 
   // Prefill from the last order on this device, then from the Clerk profile
   useEffect(() => {
@@ -102,6 +121,43 @@ const Checkout = () => {
     }
 
     setPlacing(true)
+
+    // Ensure profile & latest bag items are flushed to Supabase before place_order() reads cart_items
+    if (user?.id) {
+      await supabase.from('profiles').upsert({
+        id: user.id,
+        email: form.email || user.primaryEmailAddress?.emailAddress || null,
+        full_name: form.full_name || user.fullName || 'Zion Client',
+        updated_at: new Date().toISOString()
+      })
+
+      const syncRows = cart
+        .map(item => ({
+          user_id: user.id,
+          product_id: String(item.productId ?? item.id),
+          quantity: Math.max(1, Number(item.quantity) || 1)
+        }))
+        .filter(row => UUID_RE.test(row.product_id))
+
+      if (syncRows.length > 0) {
+        const keepIds = syncRows.map(r => r.product_id)
+        await supabase
+          .from('cart_items')
+          .delete()
+          .eq('user_id', user.id)
+          .not('product_id', 'in', `(${keepIds.join(',')})`)
+
+        const { error: syncErr } = await supabase
+          .from('cart_items')
+          .upsert(syncRows, { onConflict: 'user_id,product_id' })
+        if (syncErr) {
+          setError(friendlyError(syncErr))
+          setPlacing(false)
+          return
+        }
+      }
+    }
+
     const { data: order, error: rpcError } = await supabase.rpc('place_order', {
       p_shipping: form,
       p_payment_method: paymentMethod,
@@ -194,7 +250,7 @@ const Checkout = () => {
             <section className="space-y-4">
               <h2 className="font-heading text-xl font-semibold tracking-tight">2. Payment method</h2>
               <div className="space-y-3">
-                {PAYMENT_OPTIONS.map(({ key, title, description, icon }) => (
+                {PAYMENT_OPTIONS.filter(opt => opt.key !== 'cod' || allowCod).map(({ key, title, description, icon }) => (
                   <label
                     key={key}
                     className={`flex items-start gap-4 p-4 rounded-2xl border cursor-pointer transition-colors ${

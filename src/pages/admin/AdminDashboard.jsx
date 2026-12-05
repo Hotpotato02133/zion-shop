@@ -125,11 +125,13 @@ function computeTimeframeStats(orders, timeframe, chartMetric) {
     }
   }
 
-  // Populate buckets with REAL customer transactions (excluding cancelled orders)
+  // Populate buckets with REAL customer transactions (excluding cancelled & refunded orders)
   orders.forEach((o) => {
     if (o.status === 'cancelled') return
     const orderDate = new Date(o.created_at)
-    const isPaid = o.payment_status === 'paid' || o.payment_status === 'cod'
+    const isPaid =
+      o.payment_status === 'paid' ||
+      (o.payment_status === 'cod' && o.status === 'completed')
     const orderTotal = Number(o.total) || 0
     const itemCount = (o.order_items || []).reduce((sum, item) => sum + (item.quantity || 1), 0)
 
@@ -307,7 +309,12 @@ const AdminDashboard = () => {
       byStatus[o.status] = (byStatus[o.status] || 0) + 1
     })
     const revenue = orders
-      .filter((o) => o.status !== 'cancelled' && (o.payment_status === 'paid' || o.payment_status === 'cod'))
+      .filter(
+        (o) =>
+          o.status !== 'cancelled' &&
+          o.payment_status !== 'refunded' &&
+          (o.payment_status === 'paid' || (o.payment_status === 'cod' && o.status === 'completed'))
+      )
       .reduce((sum, o) => sum + (Number(o.total) || 0), 0)
 
     const codPending = orders.filter(
