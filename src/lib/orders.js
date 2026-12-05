@@ -91,7 +91,7 @@ export const formatOrderEventNote = (event, order) => {
     order &&
     isCodOrder(order) &&
     event.status === 'to_ship' &&
-    /cash on delivery - preparing your order/i.test(rawNote)
+    /cash on delivery\s*[-—–]\s*(preparing your order|awaiting store approval for shipping)/i.test(rawNote)
   ) {
     if (order.status === 'to_ship' && !isCodOrderApproved(order)) {
       return 'Cash on delivery — awaiting store approval for shipping'

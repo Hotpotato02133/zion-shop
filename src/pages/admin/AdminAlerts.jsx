@@ -39,6 +39,8 @@ export const AdminAlertsProvider = ({ children }) => {
   const [freshAlerts, setFreshAlerts] = useState([]) // newly arrived since last poll -> toasts
   const [lastUpdated, setLastUpdated] = useState(null)
   const [error, setError] = useState('')
+  // true when admin_notifications point at orders this session cannot read (RLS / migration problem)
+  const [orderAccessIssue, setOrderAccessIssue] = useState(false)
   const seen = useRef(null)
 
   const refresh = useCallback(async () => {
@@ -80,6 +82,14 @@ export const AdminAlertsProvider = ({ children }) => {
       dbNotes.filter(n => n.type === 'order_cancelled' && n.order_id).map(n => n.order_id)
     )
 
+    // Unread order alerts whose order row is invisible to this admin => orders exist but RLS hides them.
+    // (Deleted orders cascade-delete their notifications, so a missing order here is never "just deleted".)
+    setOrderAccessIssue(
+      !recentOrdersRes.error &&
+      recentOrders.length < 200 &&
+      dbNotes.some(n => n.order_id && !orderById.has(n.order_id))
+    )
+
     const filteredDbNotes = dbNotes.filter(n => {
       if (n.order_id) {
         const linked = orderById.get(n.order_id)
@@ -90,11 +100,15 @@ export const AdminAlertsProvider = ({ children }) => {
       return true
     })
 
+    // Only synthesize alerts for recent cancellations so historical ones don't flood the bell
+    const SYNTH_WINDOW_MS = 3 * 24 * 3600 * 1000
     const synthCancelNotes = []
     for (const o of recentOrders) {
       if (o.status !== 'cancelled') continue
       if (!isCancelledByCustomer(o)) continue
       if (dbCancelOrderIds.has(o.id)) continue
+      const cancelledAtMs = new Date(o.updated_at || o.created_at).getTime()
+      if (Date.now() - cancelledAtMs > SYNTH_WINDOW_MS) continue
       const synthId = `synth-cancel-${o.id}`
       if (dismissedSynth.has(synthId)) continue
 
@@ -193,9 +207,9 @@ export const AdminAlertsProvider = ({ children }) => {
   const dismissFresh = useCallback((id) => setFreshAlerts(prev => prev.filter(n => n.id !== id)), [])
 
   const value = useMemo(() => ({
-    notifications, counts, lowStock, freshAlerts, lastUpdated, error,
+    notifications, counts, lowStock, freshAlerts, lastUpdated, error, orderAccessIssue,
     refresh, markRead, dismissFresh
-  }), [notifications, counts, lowStock, freshAlerts, lastUpdated, error, refresh, markRead, dismissFresh])
+  }), [notifications, counts, lowStock, freshAlerts, lastUpdated, error, orderAccessIssue, refresh, markRead, dismissFresh])
 
   return <AdminAlertsContext.Provider value={value}>{children}</AdminAlertsContext.Provider>
 }

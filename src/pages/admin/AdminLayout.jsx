@@ -30,6 +30,8 @@ import { formatDateTime } from '../../lib/orders'
 import { luxuryClerkAppearance, luxuryClerkDarkAppearance } from '../../lib/clerkTheme'
 import BrandLogo from '../../components/BrandLogo'
 
+const SHOW_SIDEBAR_STATUS_CARDS = false
+
 const NAV_ITEMS = [
   { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
   {
@@ -315,45 +317,49 @@ const SidebarContent = ({ onNavigate, onCollapse }) => {
 
       {/* Sidebar Footer: Appearance, System Status & User Card */}
       <div className="p-4 border-t border-neutral-100 dark:border-neutral-800 space-y-3">
-        {/* Theme mode switcher inside sidebar */}
-        <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-neutral-50 dark:bg-neutral-800/60 border border-neutral-100 dark:border-neutral-800/80 text-xs">
-          <div className="flex items-center gap-2 text-neutral-600 dark:text-neutral-300">
-            {isDark ? <Moon size={14} className="text-amber-400" /> : <Sun size={14} className="text-amber-500" />}
-            <span className="font-medium text-[11px] uppercase tracking-wider">Theme</span>
-          </div>
-          <div className="flex items-center rounded-lg bg-neutral-200/70 dark:bg-neutral-800 p-0.5 text-[11px]">
-            <button
-              type="button"
-              onClick={() => setTheme('light')}
-              className={`px-2.5 py-1 rounded-md font-medium transition-all ${
-                !isDark
-                  ? 'bg-white text-neutral-950 shadow-xs'
-                  : 'text-neutral-400 hover:text-neutral-200'
-              }`}
-            >
-              Light
-            </button>
-            <button
-              type="button"
-              onClick={() => setTheme('dark')}
-              className={`px-2.5 py-1 rounded-md font-medium transition-all ${
-                isDark
-                  ? 'bg-neutral-700 text-white shadow-xs'
-                  : 'text-neutral-500 hover:text-neutral-950'
-              }`}
-            >
-              Dark
-            </button>
-          </div>
-        </div>
+        {SHOW_SIDEBAR_STATUS_CARDS && (
+          <>
+            {/* Theme mode switcher inside sidebar */}
+            <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-neutral-50 dark:bg-neutral-800/60 border border-neutral-100 dark:border-neutral-800/80 text-xs">
+              <div className="flex items-center gap-2 text-neutral-600 dark:text-neutral-300">
+                {isDark ? <Moon size={14} className="text-amber-400" /> : <Sun size={14} className="text-amber-500" />}
+                <span className="font-medium text-[11px] uppercase tracking-wider">Theme</span>
+              </div>
+              <div className="flex items-center rounded-lg bg-neutral-200/70 dark:bg-neutral-800 p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setTheme('light')}
+                  className={`px-2.5 py-1 rounded-md font-medium transition-all ${
+                    !isDark
+                      ? 'bg-white text-neutral-950 shadow-xs'
+                      : 'text-neutral-400 hover:text-neutral-200'
+                  }`}
+                >
+                  Light
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTheme('dark')}
+                  className={`px-2.5 py-1 rounded-md font-medium transition-all ${
+                    isDark
+                      ? 'bg-neutral-700 text-white shadow-xs'
+                      : 'text-neutral-500 hover:text-neutral-950'
+                  }`}
+                >
+                  Dark
+                </button>
+              </div>
+            </div>
 
-        <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-neutral-50 dark:bg-neutral-800/60 border border-neutral-100 dark:border-neutral-800/80 text-xs">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="font-medium text-neutral-700 dark:text-neutral-300">Database Synced</span>
-          </div>
-          <span className="text-[10px] text-neutral-400 dark:text-neutral-500">Supabase</span>
-        </div>
+            <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-neutral-50 dark:bg-neutral-800/60 border border-neutral-100 dark:border-neutral-800/80 text-xs">
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="font-medium text-neutral-700 dark:text-neutral-300">Database Synced</span>
+              </div>
+              <span className="text-[10px] text-neutral-400 dark:text-neutral-500">Supabase</span>
+            </div>
+          </>
+        )}
 
         {/* User Card - Fix alignment for avatar, name and email */}
         <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200/80 dark:border-neutral-800 shadow-xs">
@@ -556,6 +562,20 @@ const Shell = () => {
             </div>
           </div>
         </header>
+
+        {/* Orders exist but this admin session cannot read them (RLS / migration not applied) */}
+        {alerts.orderAccessIssue && (
+          <div className="w-full px-4 sm:px-6 lg:px-8 xl:px-10 pt-5">
+            <div role="alert" className="flex items-start gap-2.5 p-3.5 sm:p-4 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 text-red-900 dark:text-red-200 text-xs sm:text-sm">
+              <AlertTriangle size={17} className="text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+              <span>
+                <strong className="font-semibold">Customer orders exist but are hidden from this admin account.</strong>{' '}
+                The database row-level security for <code>orders</code> does not allow admins to read other customers&apos; orders.
+                Run <code>supabase/migrations/007_fix_orders_shipping_rls.sql</code> in the Supabase SQL Editor, then refresh.
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* Global Urgent Stock Alert (if any items critically out of stock) */}
         {alerts.lowStock.length > 0 && location.pathname !== '/admin/products' && (

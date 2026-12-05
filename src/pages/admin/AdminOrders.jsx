@@ -111,7 +111,7 @@ const OrderPanel = ({ orderId, onClose, onChanged }) => {
     if (fetchError) {
       setError(fetchError.message)
     } else if (!data) {
-      setError('Order not found or has been removed from the database.')
+      setError('Order not found, or it is not visible to this admin account. If new customer orders keep showing this, the database admin permissions (migration 007) have not been applied.')
       setOrder(null)
     } else {
       setError('')

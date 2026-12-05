@@ -112,3 +112,13 @@ create table orders (
   metadata jsonb,
   created_at timestamptz default now()
 );
+```
+
+---
+
+## 🚀 Deployment Rules (Vercel — Single Project Only)
+
+- **Canonical Vercel Project:** `zion-shop` (`https://zion-shop-pearl.vercel.app`), connected to `Hotpotato02133/zion-shop`.
+- **NEVER create or append a new Vercel project** (no duplicate `zion-shop-xxxx` projects).
+- **Always redeploy to `zion-shop`:** push to GitHub `main` for automatic redeployment, or verify `.vercel/project.json` is linked to `zion-shop` (`npx vercel link --project zion-shop`) before running `npx vercel --prod`.
+- **Env Hygiene:** Set `VITE_USE_AI_PROXY=true` on Vercel and never expose `VITE_GEMINI_API_KEY` in Vercel env vars (`GEMINI_API_KEY` lives strictly in Supabase Edge Function secrets).
